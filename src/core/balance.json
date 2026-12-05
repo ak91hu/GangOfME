@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "tickRate": 60,
+  "loopSeconds": 60,
+  "loops": 4,
+  "bpm": 128,
+  "alarm": { "gatesAfter": 12, "reinforceAfter": 16, "guardSight": 0.6, "cameraSight": 1.0, "droneSight": 3.0, "noiseRadius": 10 },
+  "echo": { "catchUp": 1.5, "interactRange": 1.2, "interactGrace": 0.2, "sentinelAccuracy": 0.6, "sentinelAccuracyBoost": 0.85 },
+  "move": { "speed": 6, "dodgeDist": 4, "dodgeTime": 0.18, "dodgeCharges": 2, "dodgeRecharge": 2.5, "heavySlow": 0.3, "radius": 0.35 },
+  "fracture": { "cost": 100, "duration": 2.0, "maxDuration": 3.0, "enemyScale": 0.25, "perKill": 20, "perPickup": 10 },
+  "combo": { "window": 2.0, "max": 5, "kronitMulMax": 2.5 },
+  "bonus": { "selfSave": 300, "cleanJob": 0.25, "fullCrew": 0.2, "unusedLoop": 0.15, "styleMax": 0.1 },
+  "rating": { "S": 1.2, "A": 0.9, "B": 0.6 },
+  "kits": {
+    "breacher": { "hp": 140, "dmg": 9, "pellets": 8, "rate": 2.2, "range": 6, "spread": 10, "silent": false, "interact": 1.0 },
+    "shade":    { "hp": 80,  "dmg": 14, "pellets": 1, "rate": 11,  "range": 9, "spread": 3,  "silent": true,  "interact": 0.6 },
+    "gunner":   { "hp": 120, "dmg": 11, "pellets": 1, "rate": 13,  "range": 11, "spread": 4, "silent": false, "interact": 1.0, "spinUp": 0.4 },
+    "tech":     { "hp": 90,  "dmg": 22, "pellets": 1, "rate": 4,   "range": 8, "spread": 2,  "silent": false, "interact": 1.0, "chain": 2 }
+  },
+  "abilities": {
+    "charge": { "fuse": 1.5, "dmg": 120, "radius": 2.5, "uses": 2 },
+    "veil": { "time": 3.0, "uses": 2 },
+    "shieldWall": { "width": 3, "hp": 300, "time": 8.0, "uses": 1 },
+    "hack": { "range": 4, "time": 1.2, "turretTime": 10, "uses": 3 }
+  },
+  "enemies": {
+    "guard":   { "hp": 60,  "dmg": 8,  "rate": 4,  "range": 9,  "acc": 0.55, "speed": 2.4, "combatSpeed": 3.8, "fov": 55, "sight": 9 },
+    "rusher":  { "hp": 90,  "dmg": 30, "range": 4,  "speed": 5.2, "charge": 8, "windup": 0.4 },
+    "sniper":  { "hp": 50,  "dmg": 70, "range": 20, "aim": 1.2, "cooldown": 2.4, "fov": 40 },
+    "shield":  { "hp": 150, "dmg": 6,  "rate": 3,  "range": 8,  "acc": 0.5, "speed": 1.8, "combatSpeed": 2.4, "fov": 55, "sight": 8, "front": 60 },
+    "drone":   { "hp": 30,  "speed": 3.0, "sight": 4.5 },
+    "turret":  { "hp": 200, "dmg": 8,  "rate": 10, "range": 9,  "acc": 0.45, "arc": 120, "sight": 1.0 },
+    "camera":  { "fov": 32, "range": 10, "sweep": 28, "period": 6 }
+  },
+  "loot": {
+    "cash": { "slots": 1, "time": 0.3 },
+    "chip": { "slots": 1, "time": 1.0 },
+    "relic": { "slots": 2, "time": 0.8 },
+    "core": { "slots": 2, "time": 0.8 },
+    "dropped": { "time": 0.3 },
+    "handover": { "time": 0.5 },
+    "carrySlots": 3
+  },
+  "gadgets": {
+    "smoke": { "radius": 3, "time": 4, "throw": 6 },
+    "decoy": { "time": 3, "throw": 5 },
+    "emp": { "radius": 4, "time": 3 },
+    "stim": { "hp": 50, "time": 3, "speed": 0.2 }
+  },
+  "barrel": { "radius": 2.5, "dmg": 120, "hp": 20 }
+}

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 240" width="900" height="240" role="img" aria-label="GANG OF ME – Rewind Heist">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1222"/>
+      <stop offset="1" stop-color="#070B14"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-50%" width="140%" height="200%">
+      <feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <pattern id="scan" width="4" height="4" patternUnits="userSpaceOnUse">
+      <rect width="4" height="1" fill="#ffffff" opacity="0.035"/>
+    </pattern>
+    <style>
+      .t { font-family: 'Chakra Petch', 'Rajdhani', 'Segoe UI', Arial, sans-serif; font-weight: 700; }
+      .me { animation: me 4s infinite; opacity: 0; }
+      .m1 { animation-delay: 0s; } .m2 { animation-delay: .45s; } .m3 { animation-delay: .9s; } .m4 { animation-delay: 1.35s; }
+      @keyframes me { 0% { opacity: 0; transform: translateX(-18px); } 12%, 68% { opacity: .95; transform: none; } 100% { opacity: 0; } }
+      .rew { animation: rew 1.1s steps(2) infinite; }
+      @keyframes rew { 50% { opacity: .25; } }
+      .rec { animation: rec 1s steps(2) infinite; }
+      @keyframes rec { 50% { opacity: .15; } }
+      .glitch { animation: gl 4s infinite; }
+      @keyframes gl { 0%, 91%, 100% { transform: none; } 92% { transform: translate(-4px, 1px); } 94% { transform: translate(3px, -1px); } 96% { transform: none; } }
+    </style>
+  </defs>
+  <rect width="900" height="240" rx="18" fill="url(#bg)"/>
+  <rect width="900" height="240" rx="18" fill="url(#scan)"/>
+  <rect x="1" y="1" width="898" height="238" rx="17" fill="none" stroke="#2A3A5C"/>
+  <!-- tape counter -->
+  <circle class="rec" cx="40" cy="36" r="7" fill="#FF3B4E"/>
+  <text x="56" y="42" class="t" font-size="18" fill="#8FA3C7">REC  LOOP 4/4  0:28</text>
+  <!-- echoes of ME -->
+  <g class="t" font-size="40">
+    <text class="me m1" x="560" y="62" fill="#FF4FD8">ME</text>
+    <text class="me m2" x="640" y="62" fill="#FFB020">ME</text>
+    <text class="me m3" x="720" y="62" fill="#A3FF4F">ME</text>
+    <text class="me m4" x="800" y="62" fill="#2EE6FF">ME</text>
+  </g>
+  <g class="glitch">
+    <text x="40" y="160" class="t" font-size="104" fill="#E8EEF9" filter="url(#glow)">GANG OF <tspan fill="#2EE6FF">ME</tspan></text>
+  </g>
+  <text x="44" y="208" class="t" font-size="26" letter-spacing="9" fill="#8FA3C7"><tspan class="rew" fill="#2EE6FF">◀◀</tspan> REWIND HEIST</text>
+  <text x="860" y="208" class="t" font-size="18" text-anchor="end" fill="#E8EEF9">A bandád te vagy. Négyszer.</text>
+</svg>

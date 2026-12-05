@@ -1,0 +1,11 @@
+import { generateDepth } from '../src/core/procgen';
+const seed = Number(process.argv[2] ?? 1), depth = Number(process.argv[3] ?? 1);
+const d = generateDepth(seed, depth);
+const rows = d.level.rows.map((r) => r.split(''));
+d.level.enemies.forEach((e) => (rows[Math.floor(e.y)][Math.floor(e.x)] = e.type === 'sniper' ? 'N' : e.type[0].toUpperCase()));
+d.level.loot.forEach((e) => (rows[Math.floor(e.y)][Math.floor(e.x)] = '$'));
+d.level.terminals.forEach((e) => (rows[Math.floor(e.y)][Math.floor(e.x)] = 'M'));
+d.level.cameras.forEach((e) => (rows[Math.floor(e.y)][Math.floor(e.x)] = 'K'));
+d.level.turrets.forEach((e) => (rows[Math.floor(e.y)][Math.floor(e.x)] = 'T'));
+rows.forEach((r) => console.log(r.join('')));
+console.log(d.modules.join(','), 'par', d.level.par);

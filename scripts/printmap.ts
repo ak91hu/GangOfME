@@ -1,0 +1,12 @@
+import { DOKK7 } from '../src/core/level';
+const rows = DOKK7.rows.map((r) => r.split(''));
+const mark = (x: number, y: number, c: string) => { rows[Math.floor(y)][Math.floor(x)] = c; };
+DOKK7.enemies.forEach((e) => mark(e.x, e.y, e.type[0].toUpperCase() === 'S' && e.type === 'sniper' ? 'N' : e.type[0].toUpperCase()));
+DOKK7.cameras.forEach((c) => mark(c.x, c.y, 'K'));
+DOKK7.turrets.forEach((c) => mark(c.x, c.y, 'T'));
+DOKK7.loot.forEach((c) => mark(c.x, c.y, '$'));
+DOKK7.terminals.forEach((c) => mark(c.x, c.y, 'M'));
+DOKK7.spawns.forEach((c, i) => mark(c.x, c.y, String(i)));
+DOKK7.barrels.forEach((c) => mark(c.x, c.y, 'o'));
+console.log('    ' + Array.from({ length: 72 }, (_, i) => (i % 10)).join(''));
+rows.forEach((r, i) => console.log(String(i).padStart(3) + ' ' + r.join('')));
