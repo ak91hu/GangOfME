@@ -1,7 +1,7 @@
 // Teaser capture: drives the built game (vite preview) in headless Chrome frame by
 // frame and records README media into docs/:
-//   node scripts/capture.mjs shots   → docs/shot-*.png (menu, briefing, final loop, cutting room, results)
-//   node scripts/capture.mjs gif     → docs/teaser.gif (end of loop III, rewind, the whole final loop, results)
+//   node scripts/capture.mjs shots [en|hu] → docs/shot-*.png (menu, briefing, final loop, cutting room, results)
+//   node scripts/capture.mjs gif [en|hu]   → docs/teaser.gif (end of loop III, rewind, the whole final loop, results)
 // Requires `npm run build` and `npx vite preview --port 4173` running.
 import fs from 'node:fs';
 import gifenc from 'gifenc';
@@ -37,7 +37,7 @@ async function skipUntil(cond, dt = 0.25) {
   throw new Error('skipUntil timed out');
 }
 
-async function open(w, h, dsf, lang = 'hu') {
+async function open(w, h, dsf, lang = 'en') {
   await page.setViewport({ width: w, height: h, deviceScaleFactor: dsf });
   await page.goto(URL_BASE, { waitUntil: 'networkidle0' });
   await page.evaluate((l) => {
@@ -49,8 +49,8 @@ async function open(w, h, dsf, lang = 'hu') {
 }
 
 if (MODE === 'shots') {
-  const lang = process.argv[3] ?? 'hu';
-  const sfx = lang === 'hu' ? '' : '-en';
+  const lang = process.argv[3] ?? 'en';
+  const sfx = '';
   await open(1280, 720, 1, lang);
   // briefing + menu (built from the demo session's level)
   await page.evaluate(() => {
@@ -102,7 +102,7 @@ if (MODE === 'gif') {
   const H = 720;
   const DSF = 0.45; // 576 × 324 output
   const FPS = 10;
-  await open(W, H, DSF);
+  await open(W, H, DSF, process.argv[3] ?? 'en');
   await page.evaluate(() => {
     window.__app.r.noRainNoise = true;
   });

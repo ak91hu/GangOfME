@@ -41,5 +41,5 @@
     <text x="40" y="160" class="t" font-size="104" fill="#E8EEF9" filter="url(#glow)">GANG OF <tspan fill="#2EE6FF">ME</tspan></text>
   </g>
   <text x="44" y="208" class="t" font-size="26" letter-spacing="9" fill="#8FA3C7"><tspan class="rew" fill="#2EE6FF">◀◀</tspan> REWIND HEIST</text>
-  <text x="860" y="208" class="t" font-size="18" text-anchor="end" fill="#E8EEF9">A bandád te vagy. Négyszer.</text>
+  <text x="860" y="208" class="t" font-size="18" text-anchor="end" fill="#E8EEF9">Four of me. One heist.</text>
 </svg>

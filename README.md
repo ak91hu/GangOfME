@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="https://ak91hu.github.io/GangOfME/"><img src="https://img.shields.io/badge/%E2%96%B6%20J%C3%81TSSZ-a%20b%C3%B6ng%C3%A9sz%C5%91ben-2EE6FF?style=for-the-badge&labelColor=070B14" alt="Játssz a böngészőben"></a>
-  <a href="https://ak91hu.github.io/GangOfME/?demo"><img src="https://img.shields.io/badge/%E2%97%80%E2%97%80%20BEMUTAT%C3%93-Dokk%207-FF4FD8?style=for-the-badge&labelColor=070B14" alt="Bemutató"></a>
+  <a href="https://ak91hu.github.io/GangOfME/"><img src="https://img.shields.io/badge/%E2%96%B6%20PLAY-in%20your%20browser-2EE6FF?style=for-the-badge&labelColor=070B14" alt="Play in your browser"></a>
+  <a href="https://ak91hu.github.io/GangOfME/?demo"><img src="https://img.shields.io/badge/%E2%97%80%E2%97%80%20SHOWCASE-Dock%207-FF4FD8?style=for-the-badge&labelColor=070B14" alt="Showcase"></a>
 </p>
 
 <p align="center">
@@ -13,173 +13,173 @@
   <img src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
   <img src="https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white" alt="Vite">
   <img src="https://img.shields.io/badge/Canvas%202D-neon%20noir-070B14" alt="Canvas 2D">
-  <img src="https://img.shields.io/badge/Web%20Audio-128%20BPM%20szintetiz%C3%A1lt-FFB020" alt="Web Audio">
-  <img src="https://img.shields.io/badge/tesztek-20%20%E2%9C%94-3DFF8A?logo=vitest&logoColor=white" alt="Tesztek">
-  <img src="https://img.shields.io/badge/szimul%C3%A1ci%C3%B3-determinisztikus%2060%20Hz-2EE6FF" alt="Determinisztikus">
-  <img src="https://img.shields.io/badge/nyelv-HU%20%7C%20EN-A3FF4F" alt="HU | EN">
-  <img src="https://img.shields.io/badge/offline-j%C3%A1tszhat%C3%B3-8FA3C7" alt="Offline">
-  <img src="https://img.shields.io/badge/runtime%20f%C3%BCgg%C5%91s%C3%A9g-0-B36BFF" alt="0 runtime függőség">
+  <img src="https://img.shields.io/badge/Web%20Audio-128%20BPM%20synthesized-FFB020" alt="Web Audio">
+  <img src="https://img.shields.io/badge/tests-20%20passing-3DFF8A?logo=vitest&logoColor=white" alt="Tests">
+  <img src="https://img.shields.io/badge/simulation-deterministic%2060%20Hz-2EE6FF" alt="Deterministic">
+  <img src="https://img.shields.io/badge/languages-EN%20%7C%20HU-A3FF4F" alt="EN | HU">
+  <img src="https://img.shields.io/badge/offline-playable-8FA3C7" alt="Offline">
+  <img src="https://img.shields.io/badge/runtime%20dependencies-0-B36BFF" alt="0 runtime dependencies">
 </p>
 
-<h3 align="center">A bandád te vagy. Négyszer.</h3>
+<h3 align="center">Four of me. One heist.</h3>
 
 <p align="center">
-  Felülnézetes, időhurkos rablós akciójáték. Egy hurok 60 másodperc. Minden megtartott hurok után a korábbi éned
-  hologram-echóként pontosan megismétli, amit csináltál – te pedig mellette, vele együtt, <i>őt kimentve</i> dolgozol tovább.
-  A negyedik hurokban négy éned rabol egyszerre.
+  A top-down time-loop heist shooter. One loop lasts 60 seconds. After every loop you keep, your past self comes back
+  as a holographic echo and repeats exactly what you did – while you work alongside it, with it, and <i>sometimes to save it</i>.
+  In the fourth loop, four of you pull the job at once.
 </p>
 
 <p align="center">
-  <img src="docs/teaser.gif" alt="Teaser: a Dokk 7 végső hurka – négy echó, önmentés, robbantás, helikopteres kijutás" width="720">
-  <br><sub>A Dokk 7 végső hurka a beépített bemutatóból (3× gyorsítva): a III. Gépágyús leszedi a mesterlövészt, aki az I. hurokban végzett az Árnnyal – <b>önmentés</b> –, a IV. Betörő kirobbantja a trezor oldalfalát, és helikopterrel kijut.</sub>
+  <img src="docs/teaser.gif" alt="Teaser: the final loop of Dock 7 – four echoes, a self-save, a breach and a helicopter extraction" width="720">
+  <br><sub>The final loop of Dock 7 from the built-in showcase (3× speed): the loop III Gunner takes out the sniper who killed the Shade in loop I – a <b>Self-Save</b> – then the loop IV Breacher blows open the vault's side wall and escapes by helicopter.</sub>
 </p>
 
 ---
 
-## Tartalom
+## Contents
 
-- [Hogyan működik?](#hogyan-működik)
-- [Képek](#képek)
-- [Irányítás](#irányítás)
-- [Mechanikák](#mechanikák)
-- [Pontozás](#pontozás)
-- [Játékmódok és meta](#játékmódok-és-meta)
-- [Akadálymentesség](#akadálymentesség)
-- [Technika](#technika)
-- [Fejlesztés](#fejlesztés)
-- [Eltérések a specifikációtól](#eltérések-a-specifikációtól)
+- [How it works](#how-it-works)
+- [Screenshots](#screenshots)
+- [Controls](#controls)
+- [Mechanics](#mechanics)
+- [Scoring](#scoring)
+- [Modes and progression](#modes-and-progression)
+- [Accessibility](#accessibility)
+- [Under the hood](#under-the-hood)
+- [Development](#development)
+- [Differences from the spec](#differences-from-the-spec)
 
-## Hogyan működik?
+## How it works
 
-<p align="center"><img src="docs/loops.svg" alt="Négy hurok, egy rablás" width="900"></p>
+<p align="center"><img src="docs/loops.svg" alt="Four loops, one heist" width="900"></p>
 
-1. **Eligazítás** – megnézed a pálya térképét (őrök, kamerák, zsákmány, kijáratok), kitet, beszivárgási pontot, kütyüt és felszerelést választasz.
-2. **Felvétel** – 60 másodperced van. Lopakodsz, lősz, zsákmányt viszel ki. Ha meghalsz: *„Ez nem a vég. Ez az első hurok.”*
-3. **◀◀ Visszatekerés** – VHS-effekt, a szalag visszapörög.
-4. **Vágóasztal** – térkép az összes úttal, többsávos idővonal (halál ✕, felvétel ◆, kijutás ⇥, riadó ⚠), lejátszófej, amit húzva az echók szellempöttyei mozognak. Döntesz: **Megtartás**, **Újra**, **Időzár** vagy **Visszavonás**.
-5. **Következő hurok** – a korábbi éned echóként ismétel. Ha valaki elállja az útját, *elakad* – a világ fizikailag reagál, a pillangóhatás valódi.
-6. **Időzár** – a végső idővonal kimentett zsákmánya számít. Bélyegző, minősítés, felszerelés-veszteség, megosztható visszajátszás-kód.
+1. **Briefing** – study the map (guards, cameras, loot, exits) and pick a kit, an infiltration point, a gadget and gear.
+2. **Take** – you have 60 seconds. Sneak, shoot, and get loot out. If you die: *“This isn't the end. It's the first loop.”*
+3. **◀◀ Rewind** – a VHS effect as the tape spins back.
+4. **Cutting Room** – a map with every path, a multitrack timeline (death ✕, pickup ◆, extraction ⇥, alarm ⚠) and a playhead you can drag to move the echoes' ghost dots. Then decide: **Keep**, **Retake**, **Lock timeline** or **Undo**.
+5. **Next loop** – your past self replays as an echo. If something blocks its path it gets *stuck*: the world reacts physically, so butterfly effects are real.
+6. **Timeline Lock** – the loot extracted in the final timeline is what counts. Stamp, rating, gear losses and a shareable replay code.
 
-## Képek
+## Screenshots
 
-| Vágóasztal | Eligazítás |
+| Cutting Room | Briefing |
 |:--:|:--:|
-| <img src="docs/shot-cutting-room.png" alt="Vágóasztal" width="430"> | <img src="docs/shot-briefing.png" alt="Eligazítás" width="430"> |
-| **Önmentés** | **Robbantás a trezornál** |
-| <img src="docs/shot-selfsave.png" alt="Önmentés" width="430"> | <img src="docs/shot-breach.png" alt="Robbantás" width="430"> |
-| **Négy éned egyszerre** | **Eredmény** |
-| <img src="docs/shot-final-loop.png" alt="Végső hurok" width="430"> | <img src="docs/shot-results.png" alt="Eredmény" width="430"> |
+| <img src="docs/shot-cutting-room.png" alt="Cutting Room" width="430"> | <img src="docs/shot-briefing.png" alt="Briefing" width="430"> |
+| **Self-Save** | **Breaching the vault** |
+| <img src="docs/shot-selfsave.png" alt="Self-Save" width="430"> | <img src="docs/shot-breach.png" alt="Breach" width="430"> |
+| **Four of you at once** | **Results** |
+| <img src="docs/shot-final-loop.png" alt="Final loop" width="430"> | <img src="docs/shot-results.png" alt="Results" width="430"> |
 
-## Irányítás
+## Controls
 
-| Művelet | Billentyűzet + egér | Kontroller | Érintőképernyő |
+| Action | Keyboard + mouse | Gamepad | Touch |
 |---|---|---|---|
-| Mozgás | `WASD` / nyilak | bal kar | bal oldali lebegő kar |
-| Célzás / tűz | egér / bal gomb | jobb kar / `RT` | jobb oldali tűzkar (koppintás = célsegédes lövés) |
-| Kitérés (2 töltet) | `Space` | `B` | `»` |
-| Interakció | `E` | `A` | `E` (zsákmány közelében világít) |
-| Kit-képesség | `F` | `Y` | `F` |
-| Kütyü | `Q` | `X` | `Q` |
-| Időtörés (Kronit) | jobb egérgomb / `Shift` | `LT` | `◷` |
-| Átszállás egy echódba (végső hurok) | `1`–`4` | – | dupla koppintás a névjegyen |
-| Hurok újraindítása | `R` nyomva tartva | `Select` nyomva tartva | `↺` nyomva tartva |
-| Szünet | `Esc` / `P` | `Start` | `II` |
+| Move | `WASD` / arrows | left stick | floating left stick |
+| Aim / fire | mouse / left button | right stick / `RT` | right fire stick (tap = assisted shot) |
+| Dodge (2 charges) | `Space` | `B` | `»` |
+| Interact | `E` | `A` | `E` (lights up near loot) |
+| Kit ability | `F` | `Y` | `F` |
+| Gadget | `Q` | `X` | `Q` |
+| Time Fracture (Chronite) | right mouse button / `Shift` | `LT` | `◷` |
+| Jump Cut into an echo (final loop) | `1`–`4` | – | double-tap its roster chip |
+| Restart loop | hold `R` | hold `Select` | hold `↺` |
+| Pause | `Esc` / `P` | `Start` | `II` |
 
-Célsegéd (ki / gyenge / normál / erős), automatikus tűz és balkezes tükrözés a beállításokban.
+Aim assist (off / weak / normal / strong), auto-fire and left-handed mirroring are in the settings.
 
-## Mechanikák
+## Mechanics
 
 | | |
 |---|---|
-| **Echó** | A megtartott hurok útvonala és akciói (nem a nyers bemenet) játszódnak újra. Ha az echót elállják, *vár*, majd legfeljebb 1,5× sebességgel behozza a lemaradást. Ha egy interakció 0,2 s türelmi idő után sem sikerül, *tévesztés* (?) jelenik meg. |
-| **Önmentés** | Ha egy korábbi hurokban végzett veled valaki, és most egy másik éned előbb intézi el – az echó túléli a saját halálát. +300 ₵ és fehér villanás. |
-| **Őrszem** | Ha egy echó túllép a felvett útvonala végén (mert túlélte), helyben marad, és 60%-os pontossággal fedez. |
-| **Átadás** | Ami egy echónál van, azt egy másik éned átveheti tőle (őrszemtől is). |
-| **Átszállás** | A végső hurokban egyszer átveheted bármelyik élő echód irányítását – az addigi jelened őrszemmé válik. |
-| **Időtörés** | Kronitért (ölés, felvétel, kombó) 2 másodpercre negyedére lassul az ellenfelek ideje; a zene mélyszűrőn szól. |
-| **Riadó** | Kamera, drón, torony vagy hangos fegyver indítja. +12 s: zárókapuk, +16 s: erősítés. A zene torzított basszusra vált. |
-| **Kitek** | **Betörő** (sörétes, robbanótöltet, nehéz zsákmány) · **Árny** (hangtalan géppisztoly, Fátyol, gyors interakció) · **Gépágyús** (golyószóró, Pajzsfal, lefogás) · **Technikus** (ívpisztoly láncvillámmal, kamera/torony/kapu feltörése) |
-| **Kütyük** | füstgránát (megtöri a látóvonalat), csali-hologram, EMP, stimulátor |
-| **Pálya** | fedezék (50%), betörhető gyenge falak, üvegfal, zárókapuk, lézerkapu + nyomólap, időablakos helikopter (0:36–0:56), robbanó hordók |
-| **Ellenfelek** | Őr, Rohamosztagos, Mesterlövész (lézeres célzás), Pajzsos (elölről sebezhetetlen), Drón, Torony, Kamera – állapotjelzővel (`?` gyanakvó, `!` riadó) és látókúppal |
+| **Echo** | A kept loop replays its path and actions (not raw input). If an echo is blocked it *waits*, then catches up at up to 1.5× speed. If an interaction still fails after a 0.2 s grace period, a *miss* (?) is shown. |
+| **Self-Save** | If something killed you in an earlier loop and another one of you deals with it first, that echo outlives its own death. +₵300 and a white flash. |
+| **Sentinel** | When an echo outlives the end of its recorded path, it holds position and covers the area with 60% accuracy. |
+| **Handover** | Another one of you can take the loot an echo is carrying (from a sentinel, too). |
+| **Jump Cut** | Once in the final loop, you can take control of any living echo – your previous present becomes a sentinel. |
+| **Time Fracture** | Spend Chronite (from kills, pickups and combos) to slow enemy time to a quarter for 2 seconds; the music drops through a low-pass filter. |
+| **Alarm** | Triggered by cameras, drones, turrets or loud weapons. +12 s: lockdown gates, +16 s: reinforcements. The music switches to a distorted bass. |
+| **Kits** | **Breacher** (shotgun, breach charge, heavy loot) · **Shade** (silent SMG, Veil, fast interaction) · **Gunner** (LMG, Shield wall, suppression) · **Tech** (arc pistol with chain lightning, hacks cameras / turrets / gates) |
+| **Gadgets** | smoke grenade (breaks line of sight), decoy hologram, EMP, stim |
+| **Level** | cover (50%), breachable weak walls, glass, lockdown gates, laser gate + pressure plate, time-windowed helicopter (0:36–0:56), explosive barrels |
+| **Enemies** | Guard, Rusher, Sniper (laser aim), Shield (immune from the front), Drone, Turret, Camera – each with a state marker (`?` suspicious, `!` alert) and a vision cone |
 
-## Pontozás
+## Scoring
 
 ```
-végösszeg = (kimentett zsákmány + 300 ₵ × önmentés) × (1 + bónusz %)
-bónusz %  = csendes munka 25% + teljes csapat 20% + 15% / ki nem használt hurok + stílus (kombó, max 10%)
-minősítés = végösszeg / irányszám:  S ≥ 120% · A ≥ 90% · B ≥ 60% · C
+total   = (extracted loot + ₵300 × self-saves) × (1 + bonus %)
+bonus % = clean job 25% + full crew 20% + 15% per unused loop + style (combo, max 10%)
+rating  = total / par:  S ≥ 120% · A ≥ 90% · B ≥ 60% · C
 ```
 
-A specifikáció mindkét számpéldáját (3 565 ₵ → C, 10 700 ₵ → A) teszt ellenőrzi.
+Both worked examples from the spec (₵3,565 → C, ₵10,700 → A) are checked by tests.
 
-## Játékmódok és meta
+## Modes and progression
 
-- **Kampány** – 5 kerület (Kikötő, Belváros, Laborkomplexum, Kaszinótorony, Kronosz-mag), két tutoriál (*Az echó*, *Önmentés*), a kézzel épített **Dokk 7**, és kerületenként seedelt, procedurális megbízások. Csillagok: A-minősítés, csendes munka, teljes csapat (+ platina).
-- **Kronosz-mélység** – roguelite futam procedurális szintekkel; minden mélység előtt három anomália közül választasz (köd, páncélozott őrség, gyorsított idő, paradoxon…), utána **kiszállás vagy mélyebbre**. Bukásnál a nem bankolt zsákmány fele elvész, 5 mélységenként őrpont.
-- **Napi anomália / Heti hajsza** – dátumból seedelt pálya és anomália, mindenkinek ugyanaz.
-- **Gyakorló** (korlátlan visszavonás) és **Vasember** (nincs visszavonás és újrafelvétel, 1,5× jutalom).
-- **Bázis** – Műhely (barkácsolás: gyakori / ritka / epikus tárgyak), Echó-labor (+hurokhossz, 5. hurok, második visszavonás), Infószoba (járőrutak, kameralátóterek a térképen), Feketepiac (eladás, Időzseb), Fegyverraktár (kitszint). Nincs energia, nincs várakozás – minden fejlesztés azonnali.
-- **Visszajátszás** – a megosztókód csak a bemeneteket tartalmazza (4 bájt/tick, RLE + base64); lejátszás előtt a játék újraszimulálja és ellenőrzi.
-- **Bemutató** – a Dokk 7 tervezői referenciamegoldása autopilóttal, rendezői kamerával (`?demo`).
+- **Campaign** – 5 districts (Harbor, Downtown, Lab Complex, Casino Tower, Kronos Core): two tutorials (*The Echo*, *Self-Save*), the hand-built **Dock 7**, and seeded procedural contracts per district. Stars for an A rating, a clean job and a full crew (plus platinum).
+- **Kronos Depths** – a roguelite run through procedural levels. Before each depth you pick one of three anomalies (fog, armored guard, accelerated time, paradox…), and after it you choose: **cash out or go deeper**. On failure you lose half of the unbanked haul; every 5 depths is a checkpoint.
+- **Daily anomaly / Weekly chase** – a level and anomaly seeded from the date, the same for everyone.
+- **Practice** (unlimited undo) and **Ironman** (no undo or retake, 1.5× rewards).
+- **Base** – Workshop (crafting common / rare / epic items), Echo Lab (longer loops, a fifth loop, a second undo), Intel Room (patrol routes and camera cones on the map), Black Market (selling, Time Pocket), Armory (kit level). No energy, no timers – every upgrade is instant.
+- **Replays** – a share code holds only the inputs (4 bytes per tick, RLE + base64); the game re-simulates and verifies it before playing.
+- **Showcase** – the designer reference solution of Dock 7 played by the autopilot, with a director camera (`?demo`).
 
-## Akadálymentesség
+## Accessibility
 
-Színvak módok (deutero-, proto-, tritanópia) és **alakkódolt echók** (▲ ■ ◆ ●) · mozgás- és villanáscsökkentés · kamerarázás csúszka · sebzésszámok ki/be · szövegméret · nagy kontraszt · balkezes tükrözés · célsegéd és automatikus tűz · lassabb ellenfelek opció a kampányban · rezgés három erősséggel · teljes HU/EN lokalizáció, a szövegek azonosítókkal, kódba égetett felirat nélkül.
+Color-blind modes (deuteranopia, protanopia, tritanopia) and **shape-coded echoes** (▲ ■ ◆ ●) · reduced motion and reduced flashing · screen-shake slider · damage numbers on/off · text size · high contrast · left-handed mirroring · aim assist and auto-fire · slower enemies option in the campaign · vibration in three strengths · full EN/HU localization, every string by id, no hard-coded UI text.
 
-## Technika
+## Under the hood
 
 ```
 src/
-├─ core/                 determinisztikus szimuláció – DOM nélkül, Node-ban is fut
-│  ├─ fixed.ts           Q16.16 fixpont, 4096-os szinusztábla, egész atan2/isqrt, PCG32, számláló-alapú hash-RNG
-│  ├─ map.ts             csempék, ütközés, látóvonal, sugárkövetés, A* útkeresés
-│  ├─ world.ts           60 Hz-es szimuláció: echók, ellenfél-AI negyed-tick időskálával, riadólánc, zsákmány, FNV-1a állapot-hash
-│  ├─ raid.ts            Megtartás / Újra / Visszavonás / Időzár, pontozás, visszajátszás-fájl és -kód, újraszimuláció
-│  ├─ level.ts · procgen.ts   kézzel épített pályák és a moduláris procedurális generátor
-│  ├─ bot.ts · plans.ts  autopilóta és tervezői referenciamegoldások (golden replay, bemutató, teaser)
-│  └─ balance.json       minden hangolható szám egy helyen
-├─ game/                 böngészős kliens
-│  ├─ render.ts          Canvas 2D: sütött neon térkép, látókúp-sugárkövetés, hologram-echók, részecskék, eső, VHS-visszatekerés
-│  ├─ hud.ts             szalagszámláló, hurokpöttyök, mini-idővonal, névjegyek, Kronit-gyűrű, képernyőn kívüli nyilak, érintőgombok
-│  ├─ audio.ts           Web Audio: 128 BPM adaptív zene (echónként új sáv, riadó-torzítás, utolsó 4 ütem riser) és effektek
-│  ├─ input.ts           billentyűzet/egér, kontroller, kétujjas érintés, célsegéd
-│  ├─ app.ts             képernyők és játékhurok;  minimap.ts · session.ts · catalog.ts · save.ts · i18n.ts
+├─ core/                 deterministic simulation – no DOM, also runs in Node
+│  ├─ fixed.ts           Q16.16 fixed point, 4096-entry sine table, integer atan2/isqrt, PCG32, counter-based hash RNG
+│  ├─ map.ts             tiles, collision, line of sight, ray casts, A* pathfinding
+│  ├─ world.ts           60 Hz simulation: echoes, enemy AI on a quarter-tick time scale, alarm chain, loot, FNV-1a state hash
+│  ├─ raid.ts            Keep / Retake / Undo / Timeline Lock, scoring, replay file and share code, re-simulation
+│  ├─ level.ts · procgen.ts   hand-built levels and the modular procedural generator
+│  ├─ bot.ts · plans.ts  autopilot and designer reference solutions (golden replays, showcase, teaser)
+│  └─ balance.json       every tunable number in one place
+├─ game/                 browser client
+│  ├─ render.ts          Canvas 2D: baked neon map, ray-cast vision cones, holographic echoes, particles, rain, VHS rewind
+│  ├─ hud.ts             tape counter, loop dots, mini-timeline, roster chips, Chronite ring, off-screen arrows, touch buttons
+│  ├─ audio.ts           Web Audio: adaptive 128 BPM music (a new layer per echo, alarm distortion, riser in the last 4 bars) and SFX
+│  ├─ input.ts           keyboard/mouse, gamepad, two-thumb touch, aim assist
+│  ├─ app.ts             screens and the game loop;  minimap.ts · session.ts · catalog.ts · save.ts · i18n.ts
 └─ main.ts
 ```
 
-- **Determinizmus:** csak egész aritmetika, rögzített iterációs sorrend, a véletlen a világ magjából és az entitás/tick azonosítókból számolt hash – így ugyanaz a bemenet mindig ugyanazt az idővonalat adja, a pillangóhatás pedig fizikai, nem véletlen.
-- **Golden replay tesztek:** a három referenciamegoldás hash-sorozata rögzítve (`tests/golden/golden.json`); ha egy balanszváltozás elrontja valamelyik pálya megoldhatóságát, a CI elbukik.
-- **Méret:** ~185 kB JS (64 kB gzip), runtime-függőség nincs (a betűtípusok önhostoltak).
+- **Determinism:** integer math only, a fixed iteration order, and randomness from a hash of the world seed and entity/tick ids. The same input always produces the same timeline, so butterfly effects are physical, not random.
+- **Golden replay tests:** the hash sequences of the three reference solutions are committed (`tests/golden/golden.json`). If a balance change breaks the solvability of a level, CI fails.
+- **Size:** ~185 kB of JS (64 kB gzipped), no runtime dependencies (fonts are self-hosted).
 
-## Fejlesztés
+## Development
 
 ```bash
 npm install
-npm run dev            # fejlesztői szerver
-npm test               # 20 teszt: fixpont, pontozás, visszajátszás, golden replay, procgen
-npm run build          # típusellenőrzés + produkciós build (dist/)
-npm run golden:update  # golden replay hash-ek újragenerálása (szándékos balanszváltozás után)
+npm run dev            # dev server
+npm test               # 20 tests: fixed point, scoring, replays, golden replays, procgen
+npm run build          # type check + production build (dist/)
+npm run golden:update  # regenerate golden replay hashes (after an intentional balance change)
 
-# README-média (Chrome + vite preview kell hozzá)
+# README media (needs Chrome and a running vite preview)
 npm run build && npm run preview &
 npm run capture:shots  # docs/shot-*.png
-npm run capture:gif    # docs/teaser.gif – a bemutató képkockánként léptetve
-npm run smoke          # végponttól végpontig teszt valódi billentyűbemenettel
+npm run capture:gif    # docs/teaser.gif – the showcase stepped frame by frame
+npm run smoke          # end-to-end test with real keyboard input
 ```
 
-Segédszkriptek: `npx tsx scripts/sim.ts dokk7` (fej nélküli szimuláció), `scripts/events.ts` (idővonal-események), `scripts/gen.ts <seed> <mélység>` (procedurális pálya ASCII-ben).
+Helper scripts: `npx tsx scripts/sim.ts dokk7` (headless simulation), `scripts/events.ts` (timeline events), `scripts/gen.ts <seed> <depth>` (a procedural level as ASCII).
 
-## Eltérések a specifikációtól
+## Differences from the spec
 
-A specifikáció Godot 4 / C++ / Blender eszközláncot ír elő; ez a megvalósítás **böngészős prototípus** (TypeScript + Canvas 2D), hogy telepítés nélkül, bármilyen eszközön játszható legyen. A szimulációs mag ugyanazokat az elveket követi (fix 60 Hz, fixpont, determinisztikus RNG, 4 bájtos bemeneti keretek, újraszimulációs ellenőrzés), így portolható.
+The spec calls for a Godot 4 / C++ / Blender toolchain; this implementation is a **browser prototype** (TypeScript + Canvas 2D), so it runs on any device without installing anything. The simulation core follows the same principles (fixed 60 Hz, fixed point, deterministic RNG, 4-byte input frames, verification by re-simulation), so it can be ported.
 
-Ami (még) nincs benne:
-- online szolgáltatások: ranglisták, szerveroldali visszajátszás-ellenőrzés, felhőmentés (a visszajátszás-ellenőrzés helyben fut);
-- a Trezorgólem főellenség és a kerület-specifikus mechanikák (Időőr, liftek, gyorsított idejű zónák) – a 2–5. kerület seedelt procedurális megbízásokból áll;
-- 3D-s modellek és animációk – a grafika kódból generált 2D neon-noir;
-- a zene és minden hang kódból szintetizált (Web Audio), nincs felvett hanganyag.
+Not included (yet):
+- online services: leaderboards, server-side replay verification, cloud saves (replay verification runs locally);
+- the Vault Golem boss and the district-specific mechanics (Timekeepers, elevators, accelerated time zones) – districts 2–5 are made of seeded procedural contracts;
+- 3D models and animation – the graphics are code-generated 2D neon noir;
+- recorded audio – all music and sound is synthesized in code (Web Audio).
 
 ---
 
-<p align="center"><sub>Betűtípusok: Chakra Petch, Inter, JetBrains Mono (SIL Open Font License 1.1) · grafika és hang kódból generálva</sub></p>
+<p align="center"><sub>Fonts: Chakra Petch, Inter, JetBrains Mono (SIL Open Font License 1.1) · graphics and audio generated in code</sub></p>
