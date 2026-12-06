@@ -1,4 +1,5 @@
 // Entry point: fonts, styles and the app.
+import '@fontsource/caveat/700.css';
 import '@fontsource/chakra-petch/500.css';
 import '@fontsource/chakra-petch/600.css';
 import '@fontsource/chakra-petch/700.css';
@@ -13,4 +14,7 @@ const app = new App();
 (window as any).__app = app;
 // The teaser capture script drives frames itself (deterministic GIF recording).
 (window as any).__frame = (dt: number) => app.captureFrame(dt);
-document.fonts?.ready.finally(() => app.start()) ?? app.start();
+// canvas-only fonts are not loaded by document.fonts.ready: request them explicitly
+Promise.all(['700 20px Caveat', '700 20px "Chakra Petch"', '700 20px "JetBrains Mono"', '600 20px Inter'].map((f) => document.fonts.load(f).catch(() => null)))
+  .then(() => document.fonts.ready)
+  .finally(() => app.start());

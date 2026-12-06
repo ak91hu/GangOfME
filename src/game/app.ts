@@ -3,6 +3,7 @@
 import BAL from '../core/balance.json';
 import { ONE } from '../core/fixed';
 import type { LevelDef } from '../core/level';
+import type { World } from '../core/world';
 import { PLANS } from '../core/plans';
 import { anomalyChoices, dailySeed, weeklySeed } from '../core/procgen';
 import { codeToReplay, computeScore, replayToCode, simulateReplay, type ReplayFile, type Score, type TimelineResult } from '../core/raid';
@@ -15,7 +16,7 @@ import { clock, detectLang, getLang, money, setLang, t } from './i18n';
 import { Input } from './input';
 import { drawMiniMap } from './minimap';
 import { C, GLYPH, ROMAN, echoColor } from './palette';
-import { Renderer } from './render';
+import { Renderer3D as Renderer } from './gfx/scene3d';
 import {
   ARMORY_COST, CRAFT, DISTRICT_UNLOCK, MODULE_COST, canAfford, craft, echoLabLoops, echoLabTicks, echoLabUndos, notorietyLevel, pocketSlots,
   profile, resetProfile, save, sell, upgradeModule, xpForLevel, type ModuleId,
@@ -53,6 +54,9 @@ export class App {
   private nextSetup: LoopSetup = { kit: 'shade', gadget: 'none', gear: 'none', spawn: 0 };
   private depthRun: DepthRun | null = null;
   private wasAlarm = false;
+  private attract: Session | null = null;
+  private shotCache: { id: string; cv: HTMLCanvasElement } | null = null;
+  private attractAcc = 0;
   private wasFracture = false;
   private demoLoopNote = '';
   private lastResults: { score: Score; spec: SessionSpec; replay: ReplayFile } | null = null;
@@ -61,7 +65,7 @@ export class App {
   constructor() {
     this.canvas = document.getElementById('game') as HTMLCanvasElement;
     this.ui = document.getElementById('ui')!;
-    this.r = new Renderer(this.canvas);
+    this.r = new Renderer(this.canvas, document.getElementById('overlay') as HTMLCanvasElement);
     this.input = new Input(this.canvas);
     this.input.onChipJump = (loop) => this.input.requestJump(loop);
     setLang(profile.settings.lang || detectLang());
@@ -114,7 +118,10 @@ export class App {
   // Game loop
   // =========================================================================
   frame(dt: number): void {
-    if (this.screen !== 'play' || !this.session) return;
+    if (this.screen !== 'play' || !this.session) {
+      this.attractFrame(dt);
+      return;
+    }
     const s = this.session;
     const w = s.world;
     if (this.input.pauseRequested) {
@@ -130,6 +137,7 @@ export class App {
         this.rewindT += dt;
         if (this.rewindT >= 1.2) {
           this.rewindT = -1;
+          this.r.endRewind();
           this.afterRewind();
           return;
         }
@@ -212,6 +220,67 @@ export class App {
   }
 
   /** Deterministic single-frame advance for the teaser capture script. */
+  /**
+   * Menu backdrop: the showcase heist runs silently behind the glass panels. The
+   * earlier loops are simulated quickly first so the final loop shows every echo.
+   */
+  private attractFrame(dt: number): void {
+    if (this.canvas.classList.contains('hidden')) return;
+    if (!this.attract) {
+      const plan = PLANS.dokk7;
+      const spec: SessionSpec = { mode: 'demo', level: plan.level, seed: 7, modifiers: [], loops: plan.level.loops, loopTicks: plan.level.loopSeconds * 60, undos: 0, kitLevel: 1, plan };
+      this.attract = new Session(spec);
+      this.attract.start(plan.loops[0].setup);
+      this.r.resetCamera();
+    }
+    const s = this.attract;
+    const idle = { mx: 0, my: 0, aim: 0, b: 0 };
+    if (s.loopIndex < s.autoLoops - 1) {
+      for (let i = 0; i < 1500 && !s.world.over; i++) s.step(idle);
+      s.world.vfx.length = 0;
+      if (s.world.over) {
+        s.finishLoop();
+        s.keep();
+        s.start(s.autoSetup()!);
+        this.r.resetCamera();
+      }
+    } else {
+      this.attractAcc = Math.min(this.attractAcc + dt, 0.25);
+      while (this.attractAcc >= DT) {
+        s.step(idle);
+        this.attractAcc -= DT;
+      }
+      if (s.world.vfx.length) {
+        this.r.consume(s.world.vfx, s.world);
+        s.world.vfx.length = 0;
+      }
+      if (s.world.over) {
+        s.start(s.setup);
+        this.r.resetCamera();
+      }
+    }
+    this.r.draw(s.world, dt, { aimX: 0, aimY: 0, lead: false, showCones: true, reduceMotion: profile.settings.reduceMotion, focus: null });
+  }
+
+  /** Cached top-down 3D render of a level (briefing and Cutting Room map background). */
+  private levelShot(spec: SessionSpec, world?: World): HTMLCanvasElement | null {
+    const id = spec.level.id;
+    if (this.shotCache?.id === id) return this.shotCache.cv;
+    try {
+      let w = world;
+      if (!w) {
+        const tmp = new Session(spec);
+        tmp.start({ kit: (spec.level.fixedKit as KitId) ?? 'shade', gadget: 'none', gear: 'none', spawn: 0 });
+        w = tmp.world;
+      }
+      const cv = this.r.snapshot(w, w.grid.w * 16, w.grid.h * 16);
+      this.shotCache = { id, cv };
+      return cv;
+    } catch {
+      return null;
+    }
+  }
+
   captureFrame(dt: number): void {
     this.frame(dt);
   }
@@ -383,6 +452,7 @@ export class App {
     this.screen = 'play';
     this.paused = false;
     this.rewindT = -1;
+    this.r.endRewind();
     this.acc = 0;
     this.hitstop = 0;
     this.wasAlarm = false;
@@ -395,7 +465,7 @@ export class App {
     clear(this.ui);
     this.ui.className = s.automated ? 'ui overlay-demo' : 'ui hidden';
     if (s.automated) this.ui.appendChild(this.demoBar());
-    this.canvas.classList.remove('hidden');
+    for (const c of [this.canvas, this.r.overlay]) c.classList.remove('hidden');
     // deja vu ghosts from earlier loops
     const ghosts = [];
     for (const k of s.raid.kept) {
@@ -445,7 +515,7 @@ export class App {
   private endAutomated(): void {
     audio.stopMusic();
     this.session = null;
-    this.canvas.classList.add('hidden');
+    for (const c of [this.canvas, this.r.overlay]) c.classList.add('hidden');
     if (this.capture) return;
     this.showMenu();
   }
@@ -561,7 +631,10 @@ export class App {
     this.paused = false;
     clear(this.ui);
     this.ui.className = 'ui screen-' + screen;
-    this.canvas.classList.toggle('hidden', screen !== 'play');
+    // the 3D view stays visible behind every screen (attract backdrop); the HUD overlay only in play
+    this.canvas.classList.remove('hidden');
+    this.r.overlay.classList.toggle('hidden', screen !== 'play');
+    if (screen !== 'play') this.r.ctx.clearRect(0, 0, this.r.overlay.width, this.r.overlay.height);
     for (const n of nodes) if (n) this.ui.appendChild(n);
     this.ui.scrollTop = 0;
   }
@@ -674,7 +747,8 @@ export class App {
     this.nextSetup = { kit: fixedKit ?? 'shade', gadget: 'none', gear: 'none', spawn: 0 };
     const cv = h('canvas', { class: 'minimap' });
     const intel = Math.max(profile.modules.inforoom, lv.tutorial ? 3 : 0);
-    const redraw = () => drawMiniMap(cv, lv, { intel, spawn: this.nextSetup.spawn });
+    const bg = this.levelShot(spec);
+    const redraw = () => drawMiniMap(cv, lv, { intel, spawn: this.nextSetup.spawn, bg });
     let total = 0;
     for (const l of lv.loot) total += (l.value[0] + l.value[1]) / 2;
     for (const tm of lv.terminals) total += tm.chips * ((tm.value[0] + tm.value[1]) / 2);
@@ -784,6 +858,7 @@ export class App {
 
     // map with paths + scrub dots
     const cv = h('canvas', { class: 'minimap cut-map' });
+    const bg = this.levelShot(s.spec, take.world);
     const scrub = h('input', { type: 'range', min: '0', max: String(Math.max(0, res.track.length - 1)), value: String(res.track.length - 1), class: 'scrub' }) as HTMLInputElement;
     const paths = s.raid.kept.map((k, i) => ({ rec: k.rec, color: echoColor(i), upto: undefined as number | undefined }));
     paths.push({ rec: take.rec, color: C.present, upto: undefined });
@@ -794,7 +869,7 @@ export class App {
       const fr = res.track[Number(scrub.value)] ?? null;
       const tick = fr ? fr.t : ticks;
       paths.forEach((p) => (p.upto = tick));
-      drawMiniMap(cv, lv, { intel: Math.max(1, profile.modules.inforoom), paths, events: events.filter((x) => x.e.t <= tick), frame: fr });
+      drawMiniMap(cv, lv, { intel: Math.max(1, profile.modules.inforoom), paths, events: events.filter((x) => x.e.t <= tick), frame: fr, bg });
       playhead.style.left = `${(tick / ticks) * 100}%`;
       tlabel.textContent = clock(tick);
     };
@@ -810,7 +885,7 @@ export class App {
       const col = isP ? C.present : echoColor(u.loop);
       const end = u.extracted || !u.alive ? (res.events.find((e) => e.u === u.id && (e.type === 'death' || e.type === 'extract'))?.t ?? ticks) : ticks;
       const lane = h('div', { class: 'lane' },
-        h('div', { class: 'lane-name', style: { color: col } }, `${GLYPH[u.loop % GLYPH.length]} ${ROMAN[u.loop]} ${t('kit.' + u.kit)}`),
+        h('div', { class: 'lane-name', style: { borderLeftColor: col } }, `${GLYPH[u.loop % GLYPH.length]} ${ROMAN[u.loop]} ${t('kit.' + u.kit)}`),
         h('div', { class: 'lane-track' },
           h('div', { class: 'lane-bar', style: { width: `${(end / ticks) * 100}%`, background: col } }),
           ...res.events.filter((e) => e.u === u.id && ['pickup', 'death', 'extract', 'kill', 'hack', 'breach', 'selfsave', 'handover', 'miss', 'sentinel'].includes(e.type)).map((e) =>
@@ -931,7 +1006,20 @@ export class App {
         h('div', { class: 'score-row' },
           h('div', { class: 'rating r-' + score.rating }, score.rating === 'F' ? '—' : score.rating),
           h('div', null, totalEl, h('div', { class: 'muted' }, t('res.ofPar', { p: Math.round(score.ratio * 100) })))),
-        bonuses, units, gear, stars, rew, actions));
+        this.parBar(score.ratio), bonuses, units, gear, stars, rew, actions));
+  }
+
+  /** Par bar with C / B / A / S marks and a pointer at the achieved ratio (0..150%). */
+  private parBar(ratio: number): HTMLElement {
+    const max = 1.5;
+    const pos = (v: number) => `${Math.min(100, (v / max) * 100)}%`;
+    const R = BAL.rating;
+    return h('div', { class: 'parbar' },
+      h('div', { class: 'par-track' },
+        h('i', { class: 'par-fill', style: { width: pos(ratio) } }),
+        ...([['B', R.B], ['A', R.A], ['S', R.S]] as const).map(([k, v]) => h('span', { class: 'par-mark r-' + k, style: { left: pos(v) } }, k)),
+        h('span', { class: 'par-mark r-C', style: { left: '0%' } }, 'C'),
+        h('b', { class: 'par-ptr', style: { left: pos(ratio) } }, `${Math.round(ratio * 100)}%`)));
   }
 
   private flashMsg(text: string): void {

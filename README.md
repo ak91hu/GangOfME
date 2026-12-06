@@ -12,13 +12,13 @@
   <a href="https://github.com/ak91hu/GangOfME/actions/workflows/pages.yml"><img src="https://github.com/ak91hu/GangOfME/actions/workflows/pages.yml/badge.svg" alt="Pages"></a>
   <img src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
   <img src="https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white" alt="Vite">
-  <img src="https://img.shields.io/badge/Canvas%202D-neon%20noir-070B14" alt="Canvas 2D">
+  <img src="https://img.shields.io/badge/Three.js-PBR%20%C2%B7%20bloom%20%C2%B7%20rain-000000?logo=threedotjs&logoColor=white" alt="Three.js">
   <img src="https://img.shields.io/badge/Web%20Audio-128%20BPM%20synthesized-FFB020" alt="Web Audio">
   <img src="https://img.shields.io/badge/tests-20%20passing-3DFF8A?logo=vitest&logoColor=white" alt="Tests">
   <img src="https://img.shields.io/badge/simulation-deterministic%2060%20Hz-2EE6FF" alt="Deterministic">
   <img src="https://img.shields.io/badge/languages-EN%20%7C%20HU-A3FF4F" alt="EN | HU">
   <img src="https://img.shields.io/badge/offline-playable-8FA3C7" alt="Offline">
-  <img src="https://img.shields.io/badge/runtime%20dependencies-0-B36BFF" alt="0 runtime dependencies">
+  <img src="https://img.shields.io/badge/assets-100%25%20procedural-B36BFF" alt="100% procedural assets">
 </p>
 
 <h3 align="center">Four of me. One heist.</h3>
@@ -61,6 +61,8 @@
 6. **Timeline Lock** – the loot extracted in the final timeline is what counts. Stamp, rating, gear losses and a shareable replay code.
 
 ## Screenshots
+
+Rainy neon-noir 3D, built entirely in code: wet asphalt with mirror-like puddles, sodium street lamps, corrugated containers, painted floor stencils, fixed light pools and rotating red beacons once the alarm goes off. Operatives are modeled per kit (helmet, plate carrier, pack, weapon) and animated procedurally; echoes render through a **hologram shader** (fresnel rim, scanlines, flicker, glitch when stuck). The UI is made of materials: a VHS tape-counter housing with rolling digits and spinning reels, cassette-label roster chips, brushed metal around blurred glass, rubber keycaps, a liquid-light Time Fracture ring, a CRT editing desk and a stamped case dossier.
 
 | Cutting Room | Briefing |
 |:--:|:--:|
@@ -140,8 +142,12 @@ src/
 │  ├─ bot.ts · plans.ts  autopilot and designer reference solutions (golden replays, showcase, teaser)
 │  └─ balance.json       every tunable number in one place
 ├─ game/                 browser client
-│  ├─ render.ts          Canvas 2D: baked neon map, ray-cast vision cones, holographic echoes, particles, rain, VHS rewind
-│  ├─ hud.ts             tape counter, loop dots, mini-timeline, roster chips, Chronite ring, off-screen arrows, touch buttons
+│  ├─ gfx/scene3d.ts     Three.js: perspective 58° top-down camera, level geometry from the grid, PBR + shadows, bloom,
+│  │                     AgX tone mapping, rain, alarm beacons, ray-cast vision cones, VFX, VHS rewind / fracture post shader
+│  ├─ gfx/models.ts      procedural operatives, enemies, drones, turrets, loot, helicopter; hologram shader; walk/aim/death animation
+│  ├─ gfx/textures.ts    procedural PBR maps: concrete, wet asphalt, tread plate, grating, corrugated steel, wood, decals
+│  ├─ gfx/ui2d.ts        material UI kit: brushed metal, glass, rubber keycaps, cassette labels, rolling counter, liquid ring
+│  ├─ hud.ts             VHS counter housing, mini-timeline, loot panel, cassette roster, pills, off-screen markers, ability dock
 │  ├─ audio.ts           Web Audio: adaptive 128 BPM music (a new layer per echo, alarm distortion, riser in the last 4 bars) and SFX
 │  ├─ input.ts           keyboard/mouse, gamepad, two-thumb touch, aim assist
 │  ├─ app.ts             screens and the game loop;  minimap.ts · session.ts · catalog.ts · save.ts · i18n.ts
@@ -150,7 +156,7 @@ src/
 
 - **Determinism:** integer math only, a fixed iteration order, and randomness from a hash of the world seed and entity/tick ids. The same input always produces the same timeline, so butterfly effects are physical, not random.
 - **Golden replay tests:** the hash sequences of the three reference solutions are committed (`tests/golden/golden.json`). If a balance change breaks the solvability of a level, CI fails.
-- **Size:** ~185 kB of JS (64 kB gzipped), no runtime dependencies (fonts are self-hosted).
+- **Size:** ~825 kB of JS (~230 kB gzipped) including Three.js; every texture, model and sound is generated at startup, fonts are self-hosted.
 
 ## Development
 
@@ -168,16 +174,16 @@ npm run capture:gif    # docs/teaser.gif – the showcase stepped frame by frame
 npm run smoke          # end-to-end test with real keyboard input
 ```
 
-Helper scripts: `npx tsx scripts/sim.ts dokk7` (headless simulation), `scripts/events.ts` (timeline events), `scripts/gen.ts <seed> <depth>` (a procedural level as ASCII).
+Helper scripts: `npx tsx scripts/sim.ts dokk7` (headless simulation), `scripts/events.ts` (timeline events), `scripts/gen.ts <seed> <depth>` (a procedural level as ASCII). Visual checks: `node scripts/look.mjs <loop> <tick> out.png [en|hu] [w] [h]` jumps the showcase to a moment and screenshots the 3D view; `scripts/probe.mjs` evaluates an expression in the running game.
 
 ## Differences from the spec
 
-The spec calls for a Godot 4 / C++ / Blender toolchain; this implementation is a **browser prototype** (TypeScript + Canvas 2D), so it runs on any device without installing anything. The simulation core follows the same principles (fixed 60 Hz, fixed point, deterministic RNG, 4-byte input frames, verification by re-simulation), so it can be ported.
+The spec calls for a Godot 4 / C++ / Blender toolchain; this implementation is a **browser prototype** (TypeScript + Three.js), so it runs on any device without installing anything. The simulation core follows the same principles (fixed 60 Hz, fixed point, deterministic RNG, 4-byte input frames, verification by re-simulation), so it can be ported.
 
 Not included (yet):
 - online services: leaderboards, server-side replay verification, cloud saves (replay verification runs locally);
 - the Vault Golem boss and the district-specific mechanics (Timekeepers, elevators, accelerated time zones) – districts 2–5 are made of seeded procedural contracts;
-- 3D models and animation – the graphics are code-generated 2D neon noir;
+- authored 3D assets – models, textures and animation are generated in code (procedural meshes and canvas PBR maps), not modeled in Blender;
 - recorded audio – all music and sound is synthesized in code (Web Audio).
 
 ---

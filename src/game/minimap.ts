@@ -17,6 +17,7 @@ export interface MiniOpts {
   frame?: TrackFrame | null;
   presentLoop?: number;
   spawn?: number;
+  bg?: HTMLCanvasElement | null; // top-down 3D render of the level, grid-aligned
 }
 
 const gridCache = new Map<string, Grid>();
@@ -41,7 +42,12 @@ export function drawMiniMap(cv: HTMLCanvasElement, lv: LevelDef, o: MiniOpts): {
   const Y = (y: number) => oy + y * s;
   ctx.fillStyle = C.bg;
   ctx.fillRect(0, 0, cw, ch);
-  for (let y = 0; y < g.h; y++) {
+  if (o.bg) {
+    ctx.drawImage(o.bg, X(0), Y(0), g.w * s, g.h * s);
+    // CRT tint so overlays stay readable
+    ctx.fillStyle = 'rgba(4,10,20,0.08)';
+    ctx.fillRect(X(0), Y(0), g.w * s, g.h * s);
+  } else for (let y = 0; y < g.h; y++) {
     for (let x = 0; x < g.w; x++) {
       const t = g.t[y * g.w + x];
       let col = '';

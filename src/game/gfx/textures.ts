@@ -1,0 +1,447 @@
+// Procedural PBR textures generated on canvases at startup: albedo, roughness and
+// normal maps for concrete, wet asphalt, metal, corrugated steel, walls and wood.
+// Everything is deterministic (seeded), so the world looks the same on every run.
+import * as THREE from 'three';
+
+export interface PbrSet {
+  map: THREE.Texture;
+  roughnessMap: THREE.Texture;
+  normalMap: THREE.Texture;
+}
+
+class Rng {
+  private s: number;
+  constructor(seed: number) {
+    this.s = seed >>> 0 || 1;
+  }
+  next(): number {
+    // xorshift32
+    let x = this.s;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    this.s = x >>> 0;
+    return this.s / 4294967296;
+  }
+  range(a: number, b: number): number {
+    return a + (b - a) * this.next();
+  }
+}
+
+/** Tileable value noise with octaves, values 0..1. */
+function noiseField(size: number, seed: number, cells: number, octaves = 4): Float32Array {
+  const out = new Float32Array(size * size);
+  let amp = 1;
+  let total = 0;
+  for (let o = 0; o < octaves; o++) {
+    const n = cells << o;
+    const r = new Rng(seed + o * 101);
+    const grid = new Float32Array(n * n);
+    for (let i = 0; i < grid.length; i++) grid[i] = r.next();
+    for (let y = 0; y < size; y++) {
+      const gy = (y / size) * n;
+      const y0 = Math.floor(gy);
+      const fy = gy - y0;
+      const sy = fy * fy * (3 - 2 * fy);
+      for (let x = 0; x < size; x++) {
+        const gx = (x / size) * n;
+        const x0 = Math.floor(gx);
+        const fx = gx - x0;
+        const sx = fx * fx * (3 - 2 * fx);
+        const a = grid[(y0 % n) * n + (x0 % n)];
+        const b = grid[(y0 % n) * n + ((x0 + 1) % n)];
+        const c = grid[((y0 + 1) % n) * n + (x0 % n)];
+        const d = grid[((y0 + 1) % n) * n + ((x0 + 1) % n)];
+        out[y * size + x] += amp * (a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy);
+      }
+    }
+    total += amp;
+    amp *= 0.5;
+  }
+  for (let i = 0; i < out.length; i++) out[i] /= total;
+  return out;
+}
+
+function canvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  return [c, c.getContext('2d')!];
+}
+
+function toTexture(c: HTMLCanvasElement, srgb: boolean, repeat = 1): THREE.CanvasTexture {
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeat, repeat);
+  t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Normal map from a height field (Sobel). */
+function normalFromHeight(h: Float32Array, size: number, strength: number): HTMLCanvasElement {
+  const [c, ctx] = canvas(size);
+  const img = ctx.createImageData(size, size);
+  const H = (x: number, y: number) => h[((y + size) % size) * size + ((x + size) % size)];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (H(x + 1, y - 1) + 2 * H(x + 1, y) + H(x + 1, y + 1) - H(x - 1, y - 1) - 2 * H(x - 1, y) - H(x - 1, y + 1)) * strength;
+      const dy = (H(x - 1, y + 1) + 2 * H(x, y + 1) + H(x + 1, y + 1) - H(x - 1, y - 1) - 2 * H(x, y - 1) - H(x + 1, y - 1)) * strength;
+      const l = Math.hypot(dx, dy, 1);
+      const i = (y * size + x) * 4;
+      img.data[i] = ((-dx / l) * 0.5 + 0.5) * 255;
+      img.data[i + 1] = ((dy / l) * 0.5 + 0.5) * 255;
+      img.data[i + 2] = (1 / l) * 255;
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+function grayCanvas(v: Float32Array, size: number): HTMLCanvasElement {
+  const [c, ctx] = canvas(size);
+  const img = ctx.createImageData(size, size);
+  for (let i = 0; i < v.length; i++) {
+    const g = Math.max(0, Math.min(255, v[i] * 255));
+    img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = g;
+    img.data[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+function colorCanvas(size: number, fn: (i: number, x: number, y: number) => [number, number, number]): HTMLCanvasElement {
+  const [c, ctx] = canvas(size);
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      const [r, g, b] = fn(i, x, y);
+      img.data[i * 4] = r;
+      img.data[i * 4 + 1] = g;
+      img.data[i * 4 + 2] = b;
+      img.data[i * 4 + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+const cache = new Map<string, PbrSet>();
+
+function make(key: string, size: number, build: () => { albedo: HTMLCanvasElement; rough: HTMLCanvasElement; height: Float32Array; nStrength: number }): PbrSet {
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const b = build();
+  const set = {
+    map: toTexture(b.albedo, true),
+    roughnessMap: toTexture(b.rough, false),
+    normalMap: toTexture(normalFromHeight(b.height, size, b.nStrength), false),
+  };
+  cache.set(key, set);
+  return set;
+}
+
+/**
+ * Indoor concrete floor: 2 × 2 m slabs with seams, stains, wear and damp patches.
+ * One texture covers 4 × 4 m.
+ */
+export function concrete(): PbrSet {
+  const S = 512;
+  return make('concrete', S, () => {
+    const n = noiseField(S, 11, 8, 5);
+    const m = noiseField(S, 23, 3, 3);
+    const damp = noiseField(S, 37, 2, 3);
+    const height = new Float32Array(S * S);
+    const rough = new Float32Array(S * S);
+    const albedo = colorCanvas(S, (i, x, y) => {
+      const seam = x % (S / 2) < 2 || y % (S / 2) < 2;
+      const wet = Math.max(0, (damp[i] - 0.55) * 4);
+      let v = 0.34 + (n[i] - 0.5) * 0.22 + (m[i] - 0.5) * 0.18;
+      if (seam) v *= 0.45;
+      v *= 1 - Math.min(0.45, wet * 0.5);
+      height[i] = seam ? 0 : 0.5 + n[i] * 0.3;
+      rough[i] = seam ? 0.95 : Math.max(0.18, 0.86 - wet * 0.7 - (n[i] - 0.5) * 0.15);
+      return [v * 0.86 * 255, v * 0.9 * 255, v * 255];
+    });
+    const ctx = albedo.getContext('2d')!;
+    const r = new Rng(5);
+    // oil stains and tyre marks
+    for (let i = 0; i < 7; i++) {
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      g.addColorStop(0, 'rgba(10,10,14,0.5)');
+      g.addColorStop(1, 'rgba(10,10,14,0)');
+      ctx.save();
+      ctx.translate(r.range(0, S), r.range(0, S));
+      ctx.scale(r.range(15, 60), r.range(10, 40));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, 1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    // hairline cracks
+    ctx.strokeStyle = 'rgba(15,17,22,0.55)';
+    for (let i = 0; i < 5; i++) {
+      ctx.lineWidth = r.range(0.6, 1.4);
+      ctx.beginPath();
+      let x = r.range(0, S);
+      let y = r.range(0, S);
+      ctx.moveTo(x, y);
+      for (let k = 0; k < 12; k++) {
+        x += r.range(-14, 14);
+        y += r.range(-14, 14);
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    return { albedo, rough: grayCanvas(rough, S), height, nStrength: 2.2 };
+  });
+}
+
+/** Wet asphalt with puddles (mirror-like roughness) and painted grain. One texture = 6 × 6 m. */
+export function asphalt(): PbrSet {
+  const S = 512;
+  return make('asphalt', S, () => {
+    const grain = noiseField(S, 3, 96, 2);
+    const big = noiseField(S, 7, 3, 4);
+    const pud = noiseField(S, 13, 4, 4);
+    const height = new Float32Array(S * S);
+    const rough = new Float32Array(S * S);
+    const albedo = colorCanvas(S, (i) => {
+      const puddle = pud[i] > 0.62 ? Math.min(1, (pud[i] - 0.62) * 8) : 0;
+      let v = 0.22 + (grain[i] - 0.5) * 0.06 + (big[i] - 0.5) * 0.08;
+      v *= 1 - puddle * 0.15;
+      height[i] = puddle > 0 ? 0.3 : 0.4 + grain[i] * 0.12;
+      rough[i] = puddle > 0 ? 0.05 + (1 - puddle) * 0.45 : 0.62 + (grain[i] - 0.5) * 0.12 - (big[i] - 0.5) * 0.2;
+      return [v * 0.85 * 255, v * 0.9 * 255, v * 1.0 * 255];
+    });
+    return { albedo, rough: grayCanvas(rough, S), height, nStrength: 1.2 };
+  });
+}
+
+/** Diamond tread steel plate (vault floor). One texture = 2 × 2 m. */
+export function treadPlate(): PbrSet {
+  const S = 256;
+  return make('tread', S, () => {
+    const n = noiseField(S, 41, 6, 4);
+    const height = new Float32Array(S * S);
+    const rough = new Float32Array(S * S);
+    const albedo = colorCanvas(S, (i, x, y) => {
+      const cx = (x % 32) - 16;
+      const cy = (y % 32) - 16;
+      const rot = (cx + cy) * 0.7;
+      const rot2 = (cx - cy) * 0.7;
+      const bump = (x / 32 + y / 32) % 2 < 1 ? Math.abs(rot) < 3 && Math.abs(rot2) < 10 : Math.abs(rot2) < 3 && Math.abs(rot) < 10;
+      height[i] = bump ? 1 : 0.2;
+      rough[i] = 0.35 + n[i] * 0.3 + (bump ? -0.1 : 0);
+      const v = 0.42 + (n[i] - 0.5) * 0.2 + (bump ? 0.1 : 0);
+      return [v * 0.95 * 255, v * 0.97 * 255, v * 255];
+    });
+    return { albedo, rough: grayCanvas(rough, S), height, nStrength: 4 };
+  });
+}
+
+/** Steel grating for catwalks. */
+export function grating(): PbrSet {
+  const S = 256;
+  return make('grating', S, () => {
+    const n = noiseField(S, 51, 4, 3);
+    const height = new Float32Array(S * S);
+    const rough = new Float32Array(S * S);
+    const albedo = colorCanvas(S, (i, x, y) => {
+      const bar = x % 16 < 4 || y % 64 < 4;
+      height[i] = bar ? 1 : 0;
+      rough[i] = bar ? 0.45 : 0.9;
+      const v = bar ? 0.4 + n[i] * 0.15 : 0.05;
+      return [v * 0.9 * 255, v * 0.95 * 255, v * 255];
+    });
+    return { albedo, rough: grayCanvas(rough, S), height, nStrength: 5 };
+  });
+}
+
+/** Painted concrete wall with grime toward the bottom (v = 0 at the bottom edge). */
+export function wallPaint(): PbrSet {
+  const S = 256;
+  return make('wall', S, () => {
+    const n = noiseField(S, 61, 6, 5);
+    const streak = noiseField(S, 67, 16, 2);
+    const height = new Float32Array(S * S);
+    const rough = new Float32Array(S * S);
+    const albedo = colorCanvas(S, (i, x, y) => {
+      const bottom = y / S; // canvas y grows downward = toward the wall bottom
+      const grime = Math.pow(bottom, 3) * 0.6 + (streak[(x % S)] - 0.5) * 0.1;
+      const v = 0.36 + (n[i] - 0.5) * 0.12 - grime * 0.35;
+      height[i] = n[i];
+      rough[i] = 0.8 - grime * 0.3;
+      const panel = x % 128 < 2 ? 0.6 : 1;
+      return [v * 0.8 * panel * 255, v * 0.86 * panel * 255, v * 0.98 * panel * 255];
+    });
+    return { albedo, rough: grayCanvas(rough, S), height, nStrength: 1.4 };
+  });
+}
+
+/** Cracked plasterboard with yellow-black hazard tape: the breachable weak wall. */
+export function weakWall(): PbrSet {
+  const S = 256;
+  return make('weak', S, () => {
+    const n = noiseField(S, 71, 8, 4);
+    const height = new Float32Array(S * S);
+    const rough = new Float32Array(S * S);
+    const albedo = colorCanvas(S, (i, x, y) => {
+      const tape = y > S * 0.42 && y < S * 0.55;
+      const stripe = Math.floor((x + y) / 18) % 2 === 0;
+      height[i] = n[i] * 0.6;
+      rough[i] = tape ? 0.5 : 0.85;
+      if (tape) return stripe ? [235, 180, 30] : [20, 20, 22];
+      const v = 0.5 + (n[i] - 0.5) * 0.15;
+      return [v * 0.95 * 255, v * 0.92 * 255, v * 0.85 * 255];
+    });
+    const ctx = albedo.getContext('2d')!;
+    const r = new Rng(9);
+    ctx.strokeStyle = 'rgba(30,25,20,0.8)';
+    for (let i = 0; i < 6; i++) {
+      ctx.lineWidth = r.range(1, 2.4);
+      ctx.beginPath();
+      let x = S / 2 + r.range(-30, 30);
+      let y = S / 2 + r.range(-30, 30);
+      ctx.moveTo(x, y);
+      for (let k = 0; k < 8; k++) {
+        x += r.range(-22, 22);
+        y += r.range(-22, 22);
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    return { albedo, rough: grayCanvas(rough, S), height, nStrength: 2 };
+  });
+}
+
+/** Corrugated, scratched and rusty container steel (tinted by the material color). */
+export function corrugated(): PbrSet {
+  const S = 256;
+  return make('corr', S, () => {
+    const n = noiseField(S, 81, 6, 5);
+    const rust = noiseField(S, 83, 4, 4);
+    const height = new Float32Array(S * S);
+    const rough = new Float32Array(S * S);
+    const albedo = colorCanvas(S, (i, x) => {
+      const ridge = 0.5 + 0.5 * Math.sin((x / S) * Math.PI * 2 * 12);
+      const r = Math.max(0, (rust[i] - 0.62) * 4);
+      height[i] = ridge;
+      rough[i] = 0.55 + r * 0.35 + (n[i] - 0.5) * 0.2;
+      const v = 0.78 + (n[i] - 0.5) * 0.2 - ridge * 0.12;
+      return [(v * (1 - r) + r * 0.45) * 255, (v * (1 - r) + r * 0.22) * 255, (v * (1 - r) + r * 0.1) * 255];
+    });
+    return { albedo, rough: grayCanvas(rough, S), height, nStrength: 3 };
+  });
+}
+
+/** Worn wooden crate planks. */
+export function wood(): PbrSet {
+  const S = 256;
+  return make('wood', S, () => {
+    const n = noiseField(S, 91, 4, 5);
+    const fib = noiseField(S, 93, 32, 2);
+    const height = new Float32Array(S * S);
+    const rough = new Float32Array(S * S);
+    const albedo = colorCanvas(S, (i, x, y) => {
+      const plank = y % 64 < 3;
+      const v = 0.45 + (n[i] - 0.5) * 0.3 + (fib[(y * S + ((x * 7) % S))] - 0.5) * 0.15;
+      height[i] = plank ? 0 : 0.6 + n[i] * 0.2;
+      rough[i] = 0.85;
+      const k = plank ? 0.4 : 1;
+      return [v * 0.62 * k * 255, v * 0.45 * k * 255, v * 0.3 * k * 255];
+    });
+    return { albedo, rough: grayCanvas(rough, S), height, nStrength: 2.5 };
+  });
+}
+
+/** A transparent decal texture with painted text (floor stencils, signs). */
+export function textDecal(text: string, opts: { color?: string; font?: string; w?: number; h?: number; worn?: boolean } = {}): THREE.Texture {
+  const w = opts.w ?? 1024;
+  const h = opts.h ?? 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = opts.color ?? 'rgba(214,170,40,0.85)';
+  ctx.font = opts.font ?? `700 ${Math.round(h * 0.78)}px "Chakra Petch", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, w / 2, h / 2 + h * 0.04);
+  if (opts.worn !== false) {
+    // scuff the paint
+    ctx.globalCompositeOperation = 'destination-out';
+    const r = new Rng(text.length * 77 + w);
+    for (let i = 0; i < 900; i++) {
+      ctx.fillStyle = `rgba(0,0,0,${r.range(0.2, 0.9)})`;
+      ctx.fillRect(r.range(0, w), r.range(0, h), r.range(1, 6), r.range(1, 3));
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+/** Hazard stripes (yellow / black) for floor markings. */
+export function hazardStripes(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  for (let x = -64; x < 320; x += 32) {
+    ctx.fillStyle = 'rgba(220,170,30,0.85)';
+    ctx.beginPath();
+    ctx.moveTo(x, 64);
+    ctx.lineTo(x + 16, 64);
+    ctx.lineTo(x + 48, 0);
+    ctx.lineTo(x + 32, 0);
+    ctx.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  return t;
+}
+
+/** Soft round sprite (smoke, glow, splashes). */
+export function softDot(inner = 'rgba(255,255,255,1)', outer = 'rgba(255,255,255,0)'): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, inner);
+  g.addColorStop(1, outer);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Puffy smoke sprite with noise. */
+export function smokePuff(): THREE.Texture {
+  const S = 128;
+  const n = noiseField(S, 101, 4, 4);
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(S, S);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const d = Math.hypot(x - S / 2, y - S / 2) / (S / 2);
+      const a = Math.max(0, 1 - d) * (0.4 + n[y * S + x] * 0.8);
+      const i = (y * S + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 200;
+      img.data[i + 3] = Math.min(255, a * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}

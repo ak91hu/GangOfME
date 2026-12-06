@@ -15,7 +15,7 @@ const URL_BASE = process.env.URL ?? 'http://localhost:4173/';
 const CHROME = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 fs.mkdirSync('docs', { recursive: true });
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new' });
+const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage();
 page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
 
@@ -35,6 +35,30 @@ async function skipUntil(cond, dt = 0.25) {
     await frame(dt);
   }
   throw new Error('skipUntil timed out');
+}
+
+/**
+ * Fast-forward in the page without rendering: step the simulation directly until
+ * loop L reaches tick T (rewinds are completed instantly).
+ */
+async function fastTo(L, T) {
+  await page.evaluate((L, T) => {
+    const a = window.__app;
+    const idle = { mx: 0, my: 0, aim: 0, b: 0 };
+    for (let i = 0; i < 500000; i++) {
+      const s = a.session;
+      if (!s || a.screen !== 'play') break;
+      if (s.loopIndex === L && s.world.tick >= T) break;
+      if (a.rewindT >= 0) { a.rewindT = 1.25; window.__frame(0.016); continue; }
+      if (!s.world.over) { s.step(idle); s.world.vfx.length = 0; s.evIndex = s.world.events.length; } else window.__frame(0.016);
+    }
+    // skipped time: drop stale toasts and effects that would otherwise freeze on screen
+    a.hud.toasts = [];
+    a.hud.bannerLife = 0;
+    for (const o of a.r.fx) o.obj.removeFromParent();
+    a.r.fx = [];
+    a.r.texts = [];
+  }, L, T);
 }
 
 async function open(w, h, dsf, lang = 'en') {
@@ -59,14 +83,18 @@ if (MODE === 'shots') {
     a.session = null;
     a.showBrief(a.makeSpec('campaign', lv, { jobId: 'dokk7', seed: 7 }));
   });
+  for (let i = 0; i < 10; i++) await frame(1 / 30);
   await new Promise((r) => setTimeout(r, 300));
   await page.screenshot({ path: `docs/shot-briefing${sfx}.png` });
   await page.evaluate(() => window.__app.showMenu());
-  await new Promise((r) => setTimeout(r, 2200));
+  // drive the attract backdrop: warm up the earlier loops, then a few real-time frames
+  for (let i = 0; i < 40; i++) await frame(1 / 30);
+  await new Promise((r) => setTimeout(r, 1500));
   await page.screenshot({ path: `docs/shot-menu${sfx}.png` });
   // back to the demo, run to the end of loop III and open the Cutting Room for that take
   await page.evaluate(() => window.__app.startDemo());
-  await skipUntil((s) => s.loop === 2 && s.rewind >= 0);
+  await fastTo(2, 3600 - 30);
+  await skipUntil((s) => s.loop === 2 && s.rewind >= 0, 1 / 30);
   await page.evaluate(() => {
     const a = window.__app;
     a.rewindT = -1;
@@ -87,11 +115,14 @@ if (MODE === 'shots') {
     a.beginLoop(a.session.autoSetup());
   });
   for (const [t, name] of [[505, 'final-loop'], [748, 'selfsave'], [1578, 'breach']]) {
+    await fastTo(3, t - 24);
     await skipUntil((s) => s.loop === 3 && s.tick >= t, 1 / 60);
     for (let i = 0; i < 3; i++) await frame(1 / 60);
     await page.screenshot({ path: `docs/shot-${name}${sfx}.png` });
   }
+  await fastTo(3, 3600 - 10);
   await skipUntil((s) => s.screen === 'results');
+  for (let i = 0; i < 30; i++) await frame(1 / 30);
   await new Promise((r) => setTimeout(r, 2500));
   await page.screenshot({ path: `docs/shot-results${sfx}.png` });
   console.log('shots done');
@@ -100,7 +131,7 @@ if (MODE === 'shots') {
 if (MODE === 'gif') {
   const W = 1280;
   const H = 720;
-  const DSF = 0.45; // 576 × 324 output
+  const DSF = 0.4; // 512 × 288 output
   const FPS = 10;
   await open(W, H, DSF, process.argv[3] ?? 'en');
   await page.evaluate(() => {
@@ -113,7 +144,7 @@ if (MODE === 'gif') {
     frames.push({ data: png.data, w: png.width, h: png.height });
   };
   // skip to the last 2 s of loop III
-  await skipUntil((s) => s.loop === 2 && s.tick >= 3600 - 200);
+  await fastTo(2, 3600 - 200);
   // loop III tail + rewind, close to real time
   for (let i = 0; i < 300; i++) {
     const s = await state();
@@ -144,7 +175,7 @@ if (MODE === 'gif') {
     sample.set(frames[i].data, o);
     o += frames[i].data.length;
   }
-  const palette = quantize(sample.subarray(0, o), 192);
+  const palette = quantize(sample.subarray(0, o), 160);
   const gif = GIFEncoder();
   frames.forEach((fr, i) => {
     const index = applyPalette(fr.data, palette);
