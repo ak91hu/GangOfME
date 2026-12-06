@@ -1,6 +1,7 @@
 // Environment dressing built from the level grid: wall fixtures (pipe runs, conduit,
 // junction boxes, extinguishers, vents, signs; downspouts, meters and floodlights
-// outside; all shallow enough that units never walk through them), real cover pieces for LOW tiles (concrete jersey barriers,
+// outside), all kept within 10 cm of the wall below head height so units never walk
+// through them; real cover pieces for LOW tiles (concrete jersey barriers,
 // pallets, steel-cornered crates, workbenches) and shipping-container hardware
 // (corner castings, door locking bars, stencils). Everything static is merged per
 // material to keep draw calls low.
@@ -84,22 +85,23 @@ function anchor(parent: THREE.Group, x: number, y: number, nx: number, nz: numbe
 // --- interior wall fixtures ----------------------------------------------------------------------
 function extinguisher(a: THREE.Group, u: number): void {
   const m = mats();
-  a.add(mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.48, 14), m.red, u, 0.62, 0.1));
-  a.add(mesh(new THREE.SphereGeometry(0.075, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), m.red, u, 0.86, 0.1));
-  a.add(mesh(rbox(0.05, 0.08, 0.04, 0.01), M.darkSteel, u, 0.95, 0.1));
-  a.add(mesh(tubeX(0.012, 0.16), M.rubber, u + 0.07, 0.8, 0.13));
-  a.add(mesh(rbox(0.16, 0.04, 0.1, 0.008), M.darkSteel, u, 0.42, 0.05)); // bracket
+  // set into a shallow wall recess: it stands out less than 10 cm
+  a.add(mesh(rbox(0.26, 0.66, 0.02, 0.006), M.darkSteel, u, 0.7, 0.0)); // recess frame
+  a.add(mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.48, 14), m.red, u, 0.62, 0.02));
+  a.add(mesh(new THREE.SphereGeometry(0.07, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), m.red, u, 0.86, 0.02));
+  a.add(mesh(rbox(0.05, 0.08, 0.04, 0.01), M.darkSteel, u, 0.95, 0.02));
+  a.add(mesh(tubeX(0.012, 0.16), M.rubber, u + 0.07, 0.8, 0.07));
   a.add(mesh(new THREE.PlaneGeometry(0.22, 0.22), signMat('FIRE', '#b01a14'), u, 1.3, 0.012));
 }
 function junctionBox(a: THREE.Group, u: number): void {
   const m = mats();
-  a.add(mesh(rbox(0.42, 0.55, 0.14, 0.015), m.box, u, 1.45, 0.07));
-  a.add(mesh(rbox(0.38, 0.5, 0.01, 0.004), m.boxDark, u, 1.45, 0.145));
-  a.add(mesh(new THREE.PlaneGeometry(0.12, 0.1), signMat('⚡', '#e0b020', '#111'), u, 1.6, 0.152));
-  a.add(mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.08, 8).rotateX(Math.PI / 2), m.ledGreen, u + 0.14, 1.28, 0.16));
+  a.add(mesh(rbox(0.42, 0.55, 0.08, 0.015), m.box, u, 1.45, 0.04));
+  a.add(mesh(rbox(0.38, 0.5, 0.01, 0.004), m.boxDark, u, 1.45, 0.085));
+  a.add(mesh(new THREE.PlaneGeometry(0.12, 0.1), signMat('⚡', '#e0b020', '#111'), u, 1.6, 0.092));
+  a.add(mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.04, 8).rotateX(Math.PI / 2), m.ledGreen, u + 0.14, 1.28, 0.09));
   a.add(mesh(new THREE.CylinderGeometry(0.022, 0.022, WALL_H - 1.72, 10), m.conduit, u - 0.1, (WALL_H + 1.72) / 2, 0.05)); // conduit to the ceiling
   a.add(mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.5, 10), m.conduit, u + 0.1, 0.94, 0.05)); // down to a socket
-  a.add(mesh(rbox(0.1, 0.12, 0.06, 0.01), m.box, u + 0.1, 0.65, 0.04));
+  a.add(mesh(rbox(0.1, 0.12, 0.05, 0.01), m.box, u + 0.1, 0.65, 0.025));
 }
 function vent(a: THREE.Group, u: number): void {
   const m = mats();
@@ -115,18 +117,18 @@ function wallSign(a: THREE.Group, u: number, k: number): void {
 // --- exterior wall fixtures ----------------------------------------------------------------------
 function downspout(a: THREE.Group, u: number): void {
   const m = mats();
-  a.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, WALL_H - 0.3, 10), m.galv, u, (WALL_H - 0.1) / 2, 0.08));
+  a.add(mesh(new THREE.CylinderGeometry(0.045, 0.045, WALL_H - 0.3, 10), m.galv, u, (WALL_H - 0.1) / 2, 0.05));
   a.add(mesh(rbox(0.18, 0.12, 0.2, 0.02), m.galv, u, WALL_H - 0.08, 0.1)); // hopper
-  a.add(mesh(tubeX(0.05, 0.22).rotateY(Math.PI / 2), m.galv, u, 0.12, 0.17)); // shoe
-  for (const y of [0.7, 1.6, 2.3]) a.add(mesh(rbox(0.13, 0.03, 0.12, 0.006), M.darkSteel, u, y, 0.06));
+  a.add(mesh(tubeX(0.045, 0.06).rotateY(Math.PI / 2), m.galv, u, 0.12, 0.09)); // shoe
+  for (const y of [0.7, 1.6, 2.3]) a.add(mesh(rbox(0.13, 0.03, 0.1, 0.006), M.darkSteel, u, y, 0.045));
 }
 function meterBox(a: THREE.Group, u: number): void {
   const m = mats();
-  a.add(mesh(rbox(0.55, 0.75, 0.22, 0.02), m.galv, u, 1.2, 0.11));
-  a.add(mesh(rbox(0.5, 0.06, 0.26, 0.01), m.galv, u, 1.6, 0.13)); // rain hood
-  a.add(mesh(new THREE.PlaneGeometry(0.2, 0.1), signMat('⚡ 400V', '#e0b020', '#111'), u, 1.42, 0.222));
-  a.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.8, 10), m.conduit, u + 0.18, 0.4, 0.06));
-  a.add(mesh(new THREE.SphereGeometry(0.015, 8, 6), m.ledRed, u - 0.18, 1.48, 0.225));
+  a.add(mesh(rbox(0.55, 0.75, 0.09, 0.02), m.galv, u, 1.2, 0.045));
+  a.add(mesh(rbox(0.6, 0.05, 0.11, 0.01), m.galv, u, 1.6, 0.055)); // rain hood
+  a.add(mesh(new THREE.PlaneGeometry(0.2, 0.1), signMat('⚡ 400V', '#e0b020', '#111'), u, 1.42, 0.092));
+  a.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.8, 10), m.conduit, u + 0.18, 0.4, 0.04));
+  a.add(mesh(new THREE.SphereGeometry(0.015, 8, 6), m.ledRed, u - 0.18, 1.48, 0.095));
 }
 function floodlight(a: THREE.Group, u: number): void {
   const m = mats();
@@ -240,6 +242,9 @@ function stencilMat(text: string, color = 'rgba(20,20,20,0.85)'): THREE.MeshStan
   return m;
 }
 
+/** Quarter turns with a slight jitter: a rotated 0.96 m pallet must stay inside its 1 m tile. */
+const squareTurn = (h: number) => Math.floor(h * 4) * (Math.PI / 2) + (h * 7 % 1 - 0.5) * 0.06;
+
 function pallet(p: THREE.Group, x: number, z: number, ry: number, load: 'boxes' | 'wrap' | 'drums'): void {
   const m = mats();
   const c = new THREE.Group();
@@ -337,11 +342,11 @@ export function buildCover(g: Grid): THREE.Group {
             a.add(mesh(new THREE.BoxGeometry(0.28, 0.08, 0.005), (x + y) % 2 ? m.reflector : m.stripeRed, 0.15, 0.68, s * 0.122, s * 0.05, 0, 0));
           }
           a.add(mesh(new THREE.TorusGeometry(0.05, 0.012, 6, 12, Math.PI), M.darkSteel, 0, LOW_H, 0, 0, Math.PI / 2, 0)); // lifting loop
-        } else pallet(group, cx, cz, h * 0.3, h < 0.7 ? 'drums' : 'wrap');
+        } else pallet(group, cx, cz, squareTurn(h), h < 0.7 ? 'drums' : 'wrap');
       } else if (run && h < 0.6) workbench(group, cx, cz, ry + (hash2(x, y) < 0.5 ? 0 : Math.PI), Math.floor(h * 30));
       else if (h < 0.85) {
         crate(group, cx, cz, 0.92, (h - 0.5) * 0.3);
-      } else pallet(group, cx, cz, h, 'boxes');
+      } else pallet(group, cx, cz, squareTurn(h), 'boxes');
     }
   }
   flatten(group);

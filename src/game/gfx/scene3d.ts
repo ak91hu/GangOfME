@@ -55,6 +55,7 @@ interface FxObj {
 }
 
 interface UnitView {
+  tuck: number; // weapon raised near walls (0..1)
   fig: MD.Figure;
   ring: THREE.Mesh;
   shield: THREE.Mesh;
@@ -78,6 +79,7 @@ interface EnemyView {
   moveA: number;
   wasAlive: boolean;
   hitFlash: number;
+  tuck: number; // weapon raised near walls (0..1)
 }
 
 /** Simple geometry builder with automatic winding from the requested normal. */
@@ -524,7 +526,7 @@ export class Renderer3D {
         if (t === T.GATE) {
           const shutter = new THREE.Mesh(new THREE.BoxGeometry(1, 2.5, 0.14), new THREE.MeshStandardMaterial({ ...TX.corrugated(), color: 0x50565f, metalness: 0.7, roughness: 1 }));
           shutter.castShadow = true;
-          shutter.position.y = 1.25;
+          shutter.position.y = WALL_H - 0.15 - 1.25;
           grp.add(shutter);
           const lintel = new THREE.Mesh(new THREE.BoxGeometry(1, 0.3, 0.4), MD.MATERIALS.darkSteel);
           lintel.position.y = WALL_H - 0.15;
@@ -626,8 +628,9 @@ export class Renderer3D {
         if (!best) continue;
         const [tx, ty, ox, oy] = best;
         const lamp = MD.streetLamp();
-        const px = tx + 0.5 + -ox * 0.35;
-        const py = ty + 0.5 + -oy * 0.35;
+        // pole set into the wall face so it never stands in the walkable lane
+        const px = tx + 0.5 + -ox * 0.56;
+        const py = ty + 0.5 + -oy * 0.56;
         lamp.position.set(px, 0, py);
         lamp.rotation.y = -Math.atan2(oy, ox);
         L.add(lamp);
@@ -679,43 +682,7 @@ export class Renderer3D {
       }
     }
 
-    // --- outdoor props against walls (pallets, drums, cones): decoration only
-    const palletM = new THREE.MeshStandardMaterial({ ...TX.wood(), color: 0xa08060 });
-    const drumM = new THREE.MeshStandardMaterial({ color: 0x29506e, roughness: 0.5, metalness: 0.6 });
-    const coneM = new THREE.MeshStandardMaterial({ color: 0xff6a1a, roughness: 0.6 });
-    for (let y = 1; y < g.h - 1; y++) {
-      for (let x = 1; x < g.w - 1; x++) {
-        if (at(x, y) !== T.OUT) continue;
-        const r = hash2(x * 3 + 1, y * 7 + 2);
-        if (r > 0.06) continue;
-        const nearWall = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dx, dy]) => at(x + dx, y + dy) === T.WALL);
-        if (!nearWall) continue;
-        const [dx, dy] = nearWall;
-        const px = x + 0.5 + dx * 0.3;
-        const py = y + 0.5 + dy * 0.3;
-        const kind = Math.floor(hash2(x, y) * 3);
-        if (kind === 0) {
-          const p = MD.crate(0.95, 0.14, 0.95, palletM);
-          p.position.set(px, 0, py);
-          p.rotation.y = r * 20;
-          L.add(p);
-          const p2 = MD.crate(0.95, 0.14, 0.95, palletM);
-          p2.position.set(px, 0.15, py);
-          p2.rotation.y = r * 21;
-          L.add(p2);
-        } else if (kind === 1) {
-          const d = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.85, 14), drumM);
-          d.position.set(px, 0.425, py);
-          d.castShadow = d.receiveShadow = true;
-          L.add(d);
-        } else {
-          const c = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.5, 12), coneM);
-          c.position.set(px, 0.25, py);
-          c.castShadow = true;
-          L.add(c);
-        }
-      }
-    }
+    // (no free-standing decoration on walkable tiles: anything a unit could walk through reads as a bug)
     this.gridSig = '';
   }
 
@@ -948,25 +915,25 @@ export class Renderer3D {
     const col = unitColor(u.loop, u.id === w.presentId);
     const fig = MD.operative(u.kit, col);
     this.entGroup.add(fig.root);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.52, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(1.6), transparent: true, opacity: 0.85, depthTest: false, depthWrite: false }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.44, 0.49, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(0.7), transparent: true, opacity: 0.45, depthTest: false, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2;
     ring.renderOrder = 10;
     this.entGroup.add(ring);
     const shield = new THREE.Mesh(new THREE.SphereGeometry(0.95, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), MD.hologramMaterial(col));
     shield.visible = false;
     this.entGroup.add(shield);
-    const view: UnitView = { fig, ring, shield, lastX: f(u.x), lastY: f(u.y), speed: 0, moveA: 0, holoColor: null, wasAlive: true, fade: 1 };
+    const view: UnitView = { fig, ring, shield, lastX: f(u.x), lastY: f(u.y), speed: 0, moveA: 0, holoColor: null, wasAlive: true, fade: 1, tuck: 0 };
     this.units.set(u.id, view);
     return view;
   }
 
   private addEnemy(e: World['enemies'][number]): EnemyView {
-    const v: EnemyView = { fig: null, drone: null, cone: null, laser: null, lastX: f(e.x), lastY: f(e.y), speed: 0, moveA: 0, wasAlive: true, hitFlash: 0 };
+    const v: EnemyView = { fig: null, drone: null, cone: null, laser: null, lastX: f(e.x), lastY: f(e.y), speed: 0, moveA: 0, wasAlive: true, hitFlash: 0, tuck: 0 };
     if (e.type === 'drone') {
       v.drone = MD.drone();
       this.entGroup.add(v.drone.root);
     } else {
-      v.fig = MD.enemyFigure(e.type);
+      v.fig = MD.enemyFigure(e.type, e.id);
       this.entGroup.add(v.fig.root);
     }
     if (e.type !== 'rusher') {
@@ -1133,7 +1100,7 @@ export class Renderer3D {
       const closed = w.gateClosed(gt.idx);
       const target = closed ? 1 : 0.06;
       gt.mesh.scale.y += (target - gt.mesh.scale.y) * Math.min(1, dt * 6);
-      gt.mesh.position.y = WALL_H - 0.3 - (2.5 * gt.mesh.scale.y) / 2;
+      gt.mesh.position.y = WALL_H - 0.15 - (2.5 * gt.mesh.scale.y) / 2; // open: rolled up inside the lintel
     }
     for (const l of this.lasers) l.mesh.visible = !w.laserOpen && Math.sin(this.time * 60 + l.idx) > -0.6;
     for (const c of this.levelGroup.children) {
@@ -1204,14 +1171,17 @@ export class Renderer3D {
       }
       v.fig.root.visible = v.fade > 0.01 && !(u.veil > 0 && !isP);
       MD.animateFigure(v.fig, dt, v.speed, v.moveA, u.face * RAD, this.time, { dodge: u.dodgeTicks > 0, stuck: u.stuck });
+      v.tuck += (tuckFor(w, x, y, u.face * RAD) - v.tuck) * Math.min(1, dt * 10);
+      MD.setTuck(v.fig, v.tuck);
       if (u.veil > 0 && isP) setOpacity(v.fig, 0.35);
       else if (!v.holoColor) setOpacity(v.fig, 1);
       // ground ring (visible through walls)
       v.ring.visible = u.alive && !u.extracted;
       v.ring.position.set(x, 0.03, y);
       const rm = v.ring.material as THREE.MeshBasicMaterial;
-      rm.color.set(col).multiplyScalar(isP ? 1.8 : 1.3);
-      rm.opacity = isP ? 0.95 : 0.7;
+      // a quiet marker under the feet: below the bloom threshold so it does not glow
+      rm.color.set(col).multiplyScalar(isP ? 0.75 : 0.6);
+      rm.opacity = isP ? 0.5 : 0.32;
       v.shield.visible = u.kind === 'sentinel' && u.alive;
       v.shield.position.set(x, 0, y);
       (v.shield.material as THREE.ShaderMaterial).uniforms.uTime.value = this.time;
@@ -1238,6 +1208,8 @@ export class Renderer3D {
         if (!e.alive && v.wasAlive) v.fig.dead = 0;
         if (e.hitFlash > 0 && e.alive) v.fig.flinch = 0.2;
         MD.animateFigure(v.fig, dt, v.speed, v.moveA, face, this.time);
+        v.tuck += (tuckFor(w, x, y, face) - v.tuck) * Math.min(1, dt * 10);
+        MD.setTuck(v.fig, v.tuck);
         const accent = e.emp > 0 ? 0x8fa3c7 : e.state === 'alert' ? 0xff3b4e : e.state === 'patrol' ? 0xff3b4e : 0xffd23f;
         for (const a of v.fig.accent) a.emissive.setHex(accent);
       } else if (v.drone) {
@@ -1909,6 +1881,25 @@ export class Renderer3D {
 // --- helpers ----------------------------------------------------------------------------
 function coneMaterial(): THREE.MeshBasicMaterial {
   return new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+}
+
+/**
+ * How far to raise the weapon (0..1) for a figure at (x, y) aiming along angle a: the
+ * long guns are about a metre long, so a wall closer than that ahead would swallow the
+ * barrel; the figure lifts the muzzle instead.
+ */
+function tuckFor(w: World, x: number, y: number, a: number): number {
+  const g = w.grid;
+  const cx = Math.cos(a);
+  const cy = Math.sin(a);
+  for (let d = 0.3; d <= 1.25; d += 0.075) {
+    const tx = Math.floor(x + cx * d);
+    const ty = Math.floor(y + cy * d);
+    const t = g.get(tx, ty);
+    const solid = t === T.WALL || t === T.CONT || t === T.WEAK || t === T.GLASS || (t === T.GATE && w.gateClosed(ty * g.w + tx));
+    if (solid) return Math.min(1, Math.max(0, (1.25 - d) / 0.55));
+  }
+  return 0;
 }
 
 function isSolidish(t: number): boolean {

@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { M, camoCloth, cap, cloth, gear, ik, limb, mergeStatic, mesh, rbox, sph, tubeX, v3, type Figure } from './common';
 import * as TX from './textures';
+import { facePatch, faceMaterial, skinMaterial } from './face';
 import { buildWeapon, type WeaponKind } from './weapons';
 
 export interface SoldierStyle {
@@ -38,8 +39,12 @@ export interface SoldierStyle {
   kneePad?: number; // hard knee-pad shell color (default: the gear color)
   tallBoots?: boolean; // high-laced combat boots
   mask?: number; // face mask / balaclava over the lower face
+  faceSeed?: number; // generated face (operatives share one: the crew is one person)
   accent: THREE.ColorRepresentation;
 }
+
+/** Seed of the operatives' shared face. */
+export const OPERATIVE_FACE = 7;
 
 const SCALE = 1.22; // larger than life so silhouettes read from the top-down camera
 const UPV = new THREE.Vector3(0, 1, 0);
@@ -112,7 +117,10 @@ export function buildSoldier(s: SoldierStyle): Figure {
     metalness: 0.9,
   });
   const hair = cloth(0x2e2318, rim);
+  const faceSeed = s.faceSeed ?? (s.enemy ? 101 : OPERATIVE_FACE);
+  const SK = skinMaterial(faceSeed);
   const b = s.bulk;
+  const visorGlass = new THREE.MeshStandardMaterial({ color: 0x0a1420, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.55 });
 
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -305,7 +313,7 @@ export function buildSoldier(s: SoldierStyle): Figure {
   // --- neck and head --------------------------------------------------------------------------
   // bare face (with eye protection) unless the kit wears a hood or a heavy faceplate
   const bareFace = s.helmet === 'fast' || s.helmet === 'visor' || s.helmet === 'cap' || s.helmet === 'boonie';
-  const face = bareFace ? M.skin : cloth(0x16181c, rim); // balaclava under hoods and faceplates
+  const face = bareFace ? SK : cloth(0x16181c, rim); // balaclava under hoods and faceplates
   torso.add(limb(v3(0, 0.6, 0), v3(0.01, 0.74, 0), 0.056, 0.05, face));
   torso.add(mesh(new THREE.CylinderGeometry(0.068, 0.078, 0.05, 16, 1, true), SH, 0.005, 0.675, 0)); // shirt collar
   if (s.untucked) {
@@ -321,24 +329,30 @@ export function buildSoldier(s: SoldierStyle): Figure {
   const skull = mesh(sph(0.095, 20, 16), face, 0, 0, 0);
   skull.scale.set(1.05, 1.15, 0.92);
   head.add(skull);
-  head.add(mesh(rbox(0.035, 0.05, 0.035, 0.014), face, 0.097, -0.005, 0)); // nose
+  // the generated face, painted on a patch just over the front of the skull
+  const beard = s.enemy ? (s.beard ? 0.95 : ((faceSeed * 0.618) % 1) * 0.55) : 0.95;
+  const fp = mesh(facePatch(0.0968), faceMaterial({ seed: faceSeed, beard, balaclava: bareFace ? null : 0x16181c, scars: !!s.enemy && faceSeed % 3 === 0 }), 0, 0, 0);
+  fp.scale.copy(skull.scale);
+  fp.name = 'keep';
+  head.add(fp);
+  // nose: bridge and tip
+  const bridge = mesh(rbox(0.02, 0.04, 0.018, 0.008), face, 0.096, -0.004, 0, 0, 0, -0.12);
+  head.add(bridge);
+  const tip = mesh(sph(0.013, 12, 8), face, 0.104, -0.02, 0);
+  tip.scale.set(0.85, 0.75, 1.25);
+  head.add(tip);
   if (bareFace) {
-    head.add(mesh(rbox(0.09, 0.06, 0.13, 0.03), M.skin, 0.035, -0.07, 0)); // jaw
+    head.add(mesh(rbox(0.09, 0.06, 0.13, 0.03), SK, 0.012, -0.07, 0)); // jaw (behind the face patch)
     for (const z of [-1, 1]) {
-      const ear = mesh(sph(0.024, 8, 6), M.skin, -0.005, -0.005, z * 0.094);
+      const ear = mesh(sph(0.024, 8, 6), SK, -0.005, -0.005, z * 0.094);
       ear.scale.set(0.8, 1.2, 0.5);
       head.add(ear);
-      head.add(mesh(rbox(0.012, 0.01, 0.04, 0.004), hair, 0.098, 0.04, z * 0.036)); // brows
     }
     if (s.mask !== undefined) {
       // face mask over the nose, mouth and chin
       const mk = cloth(s.mask, rim);
       head.add(mesh(rbox(0.1, 0.1, 0.17, 0.04), mk, 0.035, -0.06, 0));
       head.add(mesh(rbox(0.04, 0.045, 0.04, 0.015), mk, 0.1, -0.015, 0));
-    } else if (s.beard) {
-      // full short beard and moustache
-      head.add(mesh(rbox(0.07, 0.065, 0.14, 0.03), hair, 0.05, -0.085, 0));
-      head.add(mesh(rbox(0.02, 0.012, 0.06, 0.005), hair, 0.11, -0.04, 0));
     }
   }
   const fast = (shell: THREE.Material) => {
@@ -413,7 +427,7 @@ export function buildSoldier(s: SoldierStyle): Figure {
       const hs = mesh(new THREE.SphereGeometry(0.14, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.6), H, -0.01, 0.0, 0);
       hs.scale.set(1.08, 1.05, 1.02);
       head.add(hs);
-      head.add(mesh(rbox(0.04, 0.12, 0.2, 0.02), M.glass, 0.115, -0.015, 0)); // ballistic faceplate
+      head.add(mesh(rbox(0.03, 0.12, 0.2, 0.02), visorGlass, 0.125, -0.015, 0)); // ballistic faceplate (tinted, see-through)
       head.add(mesh(rbox(0.045, 0.02, 0.21, 0.006), M.gunMetal, 0.118, 0.05, 0));
       head.add(mesh(rbox(0.008, 0.012, 0.16, 0.003), accent, 0.137, 0.02, 0)); // visor HUD line
       head.add(mesh(rbox(0.06, 0.08, 0.24, 0.02), H, -0.1, -0.08, 0)); // neck guard
@@ -421,7 +435,10 @@ export function buildSoldier(s: SoldierStyle): Figure {
       break;
     }
     case 'hood': {
-      const hood = mesh(new THREE.SphereGeometry(0.135, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), cloth(s.helmetColor, rim), -0.02, 0.0, 0);
+      // hood with a face opening at the front (double-sided so the inside shows)
+      const hoodM = cloth(s.helmetColor, rim).clone();
+      hoodM.side = THREE.DoubleSide;
+      const hood = mesh(new THREE.SphereGeometry(0.135, 24, 12, Math.PI + 0.85, Math.PI * 2 - 1.7, 0, Math.PI * 0.62), hoodM, -0.02, 0.0, 0);
       hood.scale.set(1.15, 1.08, 1.0);
       head.add(hood);
       head.add(mesh(rbox(0.05, 0.07, 0.14, 0.02), cloth(0x0e0f11, rim), 0.08, -0.045, 0)); // face mask
@@ -482,7 +499,16 @@ export function buildSoldier(s: SoldierStyle): Figure {
       wg.position.set(0.47, 0.62, 0.12);
       break;
   }
-  torso.add(wg);
+  // arms and weapon hang on a rig pivoting about the shoulder line: tilting it raises the
+  // muzzle (high ready) near walls while both shoulders stay put and the hands stay on the gun
+  const rig = new THREE.Group();
+  rig.position.set(0, 0.6, 0);
+  torso.add(rig);
+  const rigIn = new THREE.Group();
+  rigIn.position.set(0, -0.6, 0);
+  rig.add(rigIn);
+  extra.rig = rig;
+  rigIn.add(wg);
   extra.weapon = wg;
   wg.updateMatrix();
   const toTorso = (p: THREE.Vector3) => p.clone().applyMatrix4(wg.matrix);
@@ -522,7 +548,7 @@ export function buildSoldier(s: SoldierStyle): Figure {
   const arms: THREE.Group[] = [];
   for (const side of [-1, 1]) {
     const arm = new THREE.Group();
-    torso.add(arm);
+    rigIn.add(arm);
     const S = v3(0.0, 0.6, side * 0.215 * b);
     const Hn = side === 1 ? handR : handL;
     const pole = side === 1 ? v3(-0.35, -0.7, 0.7) : v3(-0.1, -0.85, -0.6);
@@ -537,7 +563,7 @@ export function buildSoldier(s: SoldierStyle): Figure {
     if (s.rolled) {
       // sleeve rolled just below the elbow, bare forearm
       arm.add(along(new THREE.CylinderGeometry(0.066, 0.064, 0.07, 16), U, E, Hn, 0.1));
-      arm.add(limb(E.clone().lerp(Hn, 0.15), Hn, 0.05, 0.04, M.skin, 14));
+      arm.add(limb(E.clone().lerp(Hn, 0.15), Hn, 0.05, 0.04, SK, 14));
     } else {
       arm.add(limb(E, Hn, 0.055, 0.044, U, 14));
       arm.add(limb(E.clone().lerp(Hn, 0.8), Hn, 0.048, 0.046, U)); // velcro cuff
@@ -559,7 +585,7 @@ export function buildSoldier(s: SoldierStyle): Figure {
     glove.quaternion.setFromUnitVectors(UPV, dir);
     glove.position.addScaledVector(dir, 0.03);
     arm.add(glove);
-    const fingers = mesh(rbox(0.07, 0.045, 0.092, 0.02), s.fingerless ? M.skin : GL, Hn.x, Hn.y, Hn.z);
+    const fingers = mesh(rbox(0.07, 0.045, 0.092, 0.02), s.fingerless ? SK : GL, Hn.x, Hn.y, Hn.z);
     fingers.quaternion.copy(glove.quaternion);
     fingers.position.addScaledVector(dir, 0.085);
     arm.add(fingers);

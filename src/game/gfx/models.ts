@@ -40,8 +40,9 @@ export function operative(kit: KitId, color: THREE.ColorRepresentation): Figure 
   return buildSoldier({ ...KIT_LOOK[kit], accent: color });
 }
 
-export function enemyFigure(type: EnemyType): Figure {
-  return buildSoldier({ ...(ENEMY_LOOK[type] ?? ENEMY_LOOK.guard), accent: 0xff3b4e });
+/** An enemy soldier; `seed` picks its generated face (e.g. the enemy's id). */
+export function enemyFigure(type: EnemyType, seed = type.length * 37 + type.charCodeAt(0)): Figure {
+  return buildSoldier({ ...(ENEMY_LOOK[type] ?? ENEMY_LOOK.guard), accent: 0xff3b4e, faceSeed: 1000 + seed * 7 });
 }
 
 /** Switch a figure between solid and hologram rendering (echoes). */
@@ -72,6 +73,12 @@ export function setHologram(f: Figure, color: THREE.ColorRepresentation | null):
  * Facing: the body's local +X points along the aim direction.
  */
 /** Reset a figure from its death pose to standing. */
+/** Raise the weapon toward high ready (k = 0: on target, 1: muzzle up), e.g. when facing a wall. */
+export function setTuck(f: Figure, k: number): void {
+  const rig = f.extra.rig;
+  if (rig) rig.rotation.z = k * 1.15;
+}
+
 export function reviveFigure(f: Figure): void {
   f.dead = -1;
   f.flinch = 0;

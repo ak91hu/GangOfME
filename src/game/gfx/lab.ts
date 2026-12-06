@@ -1,6 +1,7 @@
 // Model lab (`?lab`): a studio lineup of every operative and enemy on wet asphalt,
 // for checking the procedural models up close and for the README cast image.
-// `?lab=top` uses the in-game 58° camera at close zoom instead.
+// `?lab=top` uses the in-game 58° camera at close zoom instead; `?lab=faces` is a head-and-
+// shoulders row of the generated faces (the operatives' shared face, then enemies).
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
@@ -87,7 +88,23 @@ export function runLab(mode: string): void {
   holo.root.position.set(-5.6, 0, -1.2);
   scene.add(holo.root);
 
-  if (mode === 'top') {
+  if (mode === 'faces') {
+    // replace the lineup with a row of bare-headed faces, turned toward the camera
+    for (const f of figs) scene.remove(f.root);
+    scene.remove(dr.root, holo.root);
+    figs.length = 0;
+    const row: MD.Figure[] = [MD.operative('gunner', C.present)];
+    for (let i = 0; i < 5; i++) row.push(MD.enemyFigure('guard', i * 5 + 1));
+    row.forEach((f, i) => {
+      f.root.position.set(-1.375 + i * 0.55, 0, 0.2);
+      scene.add(f.root);
+      figs.push(f);
+    });
+    cam.fov = 8;
+    cam.position.set(0, 2.2, 6.2);
+    cam.lookAt(0, 2.12, 0);
+    cam.updateProjectionMatrix();
+  } else if (mode === 'top') {
     cam.position.set(0, 9.5, 6);
     cam.lookAt(0, 0.6, 0);
   } else {
@@ -103,7 +120,7 @@ export function runLab(mode: string): void {
   const frame = (dt: number) => {
     t += dt;
     figs.forEach((f, i) => {
-      const aim = Math.PI / 2 - 0.85 + Math.sin(t * 0.5 + i) * 0.1;
+      const aim = mode === 'faces' ? Math.PI / 2 - 0.25 : Math.PI / 2 - 0.85 + Math.sin(t * 0.5 + i) * 0.1;
       f.root.rotation.y = -aim;
       MD.animateFigure(f, dt, 0, 0, aim, t);
     });
