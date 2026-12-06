@@ -79,11 +79,17 @@ function paint(spec: FaceSpec): HTMLCanvasElement {
   // base skin with a fine pore / blotch texture
   g.fillStyle = hex(skin);
   g.fillRect(0, 0, S, S);
-  for (let i = 0; i < 2600; i++) {
-    const x = r() * S;
-    const y = r() * S;
-    g.fillStyle = r() < 0.5 ? 'rgba(80,40,30,0.05)' : 'rgba(255,235,220,0.05)';
-    g.fillRect(x, y, 1 + r() * 2, 1 + r() * 2);
+  {
+    // pores and blotches in one pixel pass (thousands of tiny draw calls are slow)
+    const img = g.getImageData(0, 0, S, S);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const n = (r() - 0.5) * 14;
+      d[i] += n;
+      d[i + 1] += n * 0.9;
+      d[i + 2] += n * 0.8;
+    }
+    g.putImageData(img, 0, 0);
   }
   const radial = (x: number, y: number, rx: number, ry: number, col: string) => {
     g.save();
@@ -143,20 +149,24 @@ function paint(spec: FaceSpec): HTMLCanvasElement {
     const full = spec.beard > 0.7;
     const n = full ? 9000 : Math.floor(5200 * spec.beard);
     g.lineCap = 'round';
+    g.strokeStyle = hair;
+    g.lineWidth = full ? 1.4 : 1;
+    // hairs batched into a few paths by opacity: one stroke call per bucket
+    const buckets = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
     for (let i = 0; i < n; i++) {
       const x = r() * S;
       const y = NOSE_Y - 10 + r() * (S - NOSE_Y + 10);
       if (!inBeard(x, y)) continue;
-      g.strokeStyle = hair;
-      g.globalAlpha = full ? 0.55 + r() * 0.4 : 0.25 + r() * 0.3;
-      g.lineWidth = full ? 1.4 : 1;
       const len = full ? 3 + r() * 4 : 1 + r() * 1.5;
       const a = Math.PI / 2 + (r() - 0.5) * 0.8;
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
-      g.stroke();
+      const p = buckets[Math.floor(r() * 4)];
+      p.moveTo(x, y);
+      p.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
     }
+    buckets.forEach((p, k) => {
+      g.globalAlpha = full ? 0.55 + k * 0.13 : 0.25 + k * 0.1;
+      g.stroke(p);
+    });
     g.globalAlpha = 1;
   }
 
@@ -186,15 +196,15 @@ function paint(spec: FaceSpec): HTMLCanvasElement {
     // moustache over the upper lip
     g.strokeStyle = hair;
     g.lineWidth = 1.5;
+    const mo = new Path2D();
     for (let i = 0; i < 260; i++) {
       const x = CX + (r() - 0.5) * mouthW * 2.1;
       const y = MOUTH_Y - lipH - 8 + r() * 8;
-      g.globalAlpha = 0.6 + r() * 0.4;
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + (x - CX) * 0.08, y + 4 + r() * 3);
-      g.stroke();
+      mo.moveTo(x, y);
+      mo.lineTo(x + (x - CX) * 0.08, y + 4 + r() * 3);
     }
+    g.globalAlpha = 0.8;
+    g.stroke(mo);
     g.globalAlpha = 1;
   }
 
@@ -250,18 +260,21 @@ function paint(spec: FaceSpec): HTMLCanvasElement {
     g.lineCap = 'round';
     const inner = ex - sx * (eyeW * 0.85);
     const outer = ex + sx * (eyeW * 1.25);
+    const bp = [new Path2D(), new Path2D()];
     for (let i = 0; i < 110; i++) {
       const t = r();
       const x = inner + (outer - inner) * t;
       const arch = Math.sin(t * Math.PI) * browArch;
       const y = BROW_Y + browTilt * (t - 0.5) * 2 * 0.5 - arch + (r() - 0.5) * browW * (1.2 - t * 0.6);
-      g.globalAlpha = 0.55 + r() * 0.45;
-      g.lineWidth = 1.2 + r();
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + sx * (2.5 + r() * 2), y - 0.8 - r());
-      g.stroke();
+      const p = bp[r() < 0.5 ? 0 : 1];
+      p.moveTo(x, y);
+      p.lineTo(x + sx * (2.5 + r() * 2), y - 0.8 - r());
     }
+    g.lineWidth = 1.7;
+    g.globalAlpha = 0.65;
+    g.stroke(bp[0]);
+    g.globalAlpha = 0.95;
+    g.stroke(bp[1]);
     g.globalAlpha = 1;
   }
 
