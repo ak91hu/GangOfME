@@ -6,7 +6,7 @@
 // sunglasses, beards, gloves and lugged assault boots. Both arms are solved with
 // two-bone IK onto the weapon's grip and support hand, so every figure holds its gun.
 import * as THREE from 'three';
-import { M, camoCloth, cap, cloth, gear, ik, limb, mergeStatic, mesh, rbox, sph, tubeX, v3, type Figure } from './common';
+import { M, camoCloth, cap, cloth, gear, ik, limb, mergeStatic, mesh, organic, rbox, sph, tubeX, v3, type Figure } from './common';
 import * as TX from './textures';
 import { facePatch, faceMaterial, skinMaterial } from './face';
 import { buildWeapon, type WeaponKind } from './weapons';
@@ -48,6 +48,49 @@ export const OPERATIVE_FACE = 7;
 
 const SCALE = 1.22; // larger than life so silhouettes read from the top-down camera
 const UPV = new THREE.Vector3(0, 1, 0);
+const FWD = new THREE.Vector3(1, 0, 0); // figures face local +X
+
+/**
+ * A gloved hand at the wrist point w, fingers pointing along `dir`. `across` is the
+ * direction the knuckle row runs (up a pistol grip, along a handguard); the fingers curl
+ * toward the palm, which faces the body's centre line.
+ */
+function hand(g: THREE.Object3D, w: THREE.Vector3, dir: THREE.Vector3, across: THREE.Vector3, side: number, mat: THREE.Material, fingerMat: THREE.Material): void {
+  const Y = dir.clone().normalize();
+  const Z = across.clone().addScaledVector(Y, -across.dot(Y)).normalize();
+  let P = new THREE.Vector3().crossVectors(Y, Z); // palm normal
+  if (P.z * side > 0) P.negate(); // the palm faces inward, toward the weapon
+  if (side === -1 && P.y > 0.3) P.negate(); // the support hand cups the handguard from below
+  const basis = new THREE.Matrix4().makeBasis(P, Y, new THREE.Vector3().crossVectors(P, Y));
+  // palm and back of the hand
+  const palm = mesh(rbox(0.05, 0.085, 0.085, 0.022), mat, 0, 0, 0);
+  palm.quaternion.setFromRotationMatrix(basis);
+  palm.position.copy(w).addScaledVector(Y, 0.04);
+  g.add(palm);
+  // knuckles
+  const kn = w.clone().addScaledVector(Y, 0.082);
+  const fq = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(P.clone().negate(), Y, new THREE.Vector3().crossVectors(P.clone().negate(), Y)));
+  for (let i = 0; i < 4; i++) {
+    const zoff = (i - 1.5) * 0.021;
+    const len = [0.92, 1.0, 0.96, 0.8][i];
+    const R = 0.022 * len;
+    const f = mesh(new THREE.TorusGeometry(R, 0.0105, 6, 8, Math.PI * 1.05), fingerMat, 0, 0, 0);
+    f.quaternion.copy(fq);
+    // torus centre: one curl radius toward the palm from the knuckle
+    f.position.copy(kn).addScaledVector(Z, zoff).addScaledVector(P, R);
+    g.add(f);
+  }
+  // thumb from the base of the palm, wrapping around the far side
+  const tb = w.clone().addScaledVector(Y, 0.03).addScaledVector(Z, 0.04).addScaledVector(P, 0.012);
+  const tt = tb.clone().addScaledVector(Y, 0.06).addScaledVector(P, 0.03).addScaledVector(Z, -0.01);
+  g.add(limb(tb, tt, 0.014, 0.011, fingerMat, 8));
+  g.add(mesh(sph(0.011, 8, 6), fingerMat, tt.x, tt.y, tt.z));
+  // cuff
+  const cuff = mesh(new THREE.CylinderGeometry(0.046, 0.044, 0.035, 14), mat, 0, 0, 0);
+  cuff.quaternion.setFromUnitVectors(UPV, Y);
+  cuff.position.copy(w).addScaledVector(Y, -0.005);
+  g.add(cuff);
+}
 
 /** Fresh emissive material per figure (its color is animated per unit). */
 function accentMat(color: THREE.ColorRepresentation, intensity: number): THREE.MeshStandardMaterial {
@@ -135,8 +178,9 @@ export function buildSoldier(s: SoldierStyle): Figure {
     const hip = new THREE.Group();
     hip.position.set(0, 0.93, side * 0.1 * b);
     body.add(hip);
-    hip.add(limb(v3(0, 0.02, 0), v3(0.03, -0.43, 0), 0.112, 0.08, P, 16));
-    hip.add(mesh(sph(0.112, 16, 10), P, 0, 0.02, 0)); // hip joint
+    // thigh in loose trousers: full at the seat, quadriceps forward, tapering into the knee
+    hip.add(organic(v3(0, 0.06, 0), v3(0.03, -0.45, 0), FWD, { r: [[0, 0.118], [0.2, 0.122], [0.55, 0.106], [0.85, 0.086], [1, 0.08]], ex: 1.02, ez: 0.94, bulge: [[0, -0.01], [0.4, 0.008], [1, 0]], folds: 0.05, foldAt: [[0, 0.5], [0.5, 0.15], [0.8, 0.7], [1, 1]], seed: side + 3 }, P));
+    hip.add(mesh(sph(0.112, 16, 10), P, -0.005, 0.04, 0)); // seat
     // thigh cargo pocket with flap, side seam
     hip.add(mesh(rbox(0.085, 0.13, 0.045, 0.014), P, 0.0, -0.21, side * 0.088));
     hip.add(mesh(rbox(0.09, 0.03, 0.05, 0.008), P, 0.0, -0.135, side * 0.092));
@@ -160,7 +204,8 @@ export function buildSoldier(s: SoldierStyle): Figure {
     knee.add(pad);
     knee.add(mesh(rbox(0.03, 0.15, 0.12, 0.02), P, 0.05, 0.02, 0)); // pad pocket
     knee.add(mesh(sph(0.08, 12, 8), P, 0, 0, 0));
-    knee.add(limb(v3(0, 0, 0), v3(-0.02, -0.34, 0), 0.078, 0.06, P, 16));
+    // shin: calf muscle behind, trousers bunching and bloused over the boot top
+    knee.add(organic(v3(0, 0.01, 0), v3(-0.02, s.tallBoots ? -0.24 : -0.36, 0), FWD, { r: [[0, 0.08], [0.3, 0.083], [0.7, 0.07], [0.92, 0.072], [1, 0.066]], ex: 0.98, ez: 0.92, bulge: [[0, 0], [0.3, -0.014], [0.7, -0.004], [1, 0]], folds: 0.07, foldAt: [[0, 0.8], [0.3, 0.2], [0.75, 0.6], [1, 1.3]], seed: side * 7 + 1 }, P));
     if (s.tallBoots) {
       // high-laced combat boot: trousers bloused over a tall shaft with lacing up the front
       knee.add(mesh(band(0.068, 0.045), P, -0.012, -0.21, 0));
@@ -168,19 +213,16 @@ export function buildSoldier(s: SoldierStyle): Figure {
       knee.add(mesh(band(0.062, 0.016), M.sole, -0.012, -0.225, 0)); // padded top
       for (let i = 0; i < 6; i++) knee.add(mesh(rbox(0.01, 0.006, 0.06, 0.002), W, 0.045, -0.25 - i * 0.03, 0)); // laces up the shaft
     } else {
-      knee.add(mesh(band(0.066, 0.05), P, -0.018, -0.31, 0)); // trouser hem over the boot
       // low-cut assault boot with a padded collar
       knee.add(mesh(new THREE.CylinderGeometry(0.06, 0.063, 0.1, 14), BT, -0.02, -0.385, 0));
       knee.add(mesh(band(0.064, 0.022), M.sole, -0.02, -0.34, 0));
     }
     // tongue, lacing, toe cap, heel and lugged sole
-    knee.add(mesh(rbox(0.25, 0.085, 0.105, 0.035), BT, 0.045, -0.44, 0)); // foot
-    const toe = mesh(sph(0.055, 12, 8), BT, 0.155, -0.445, 0);
-    toe.scale.set(1.0, 0.7, 0.95);
-    knee.add(toe);
+    // the boot: a shaped last from the heel to a rounded toe box, high over the instep
+    knee.add(organic(v3(-0.075, -0.445, 0), v3(0.19, -0.455, 0), v3(0, 1, 0), { r: [[0, 0.04], [0.12, 0.052], [0.4, 0.058], [0.72, 0.054], [0.92, 0.042], [1, 0.012]], ex: 0.85, ez: 1.0, bulge: [[0, 0.005], [0.35, 0.022], [0.7, 0.006], [1, -0.008]], rings: 14, seg: 16 }, BT));
     knee.add(mesh(rbox(0.13, 0.03, 0.09, 0.012), M.sole, 0.11, -0.408, 0, 0, 0, -0.25)); // tongue
     for (let i = 0; i < 4; i++) knee.add(mesh(rbox(0.012, 0.008, 0.07, 0.003), W, 0.06 + i * 0.03, -0.37 - i * 0.012, 0, 0, 0, -0.25)); // laces
-    knee.add(mesh(rbox(0.27, 0.03, 0.11, 0.01), M.sole, 0.045, -0.49, 0)); // sole
+    knee.add(mesh(rbox(0.28, 0.03, 0.112, 0.012), M.sole, 0.055, -0.49, 0)); // sole
     knee.add(mesh(rbox(0.08, 0.035, 0.1, 0.01), M.sole, -0.05, -0.475, 0)); // heel
     knee.add(mesh(rbox(0.02, 0.03, 0.03, 0.006), M.sole, -0.085, -0.34, 0)); // pull tab
     legs.push(hip);
@@ -191,16 +233,14 @@ export function buildSoldier(s: SoldierStyle): Figure {
   const torso = new THREE.Group();
   torso.position.set(0, 0.95, 0);
   body.add(torso);
-  torso.add(mesh(rbox(0.23, 0.19, 0.36 * b, 0.07), P, 0, 0.02, 0)); // hips
-  const ab = limb(v3(0, 0.08, 0), v3(0, 0.33, 0), 0.13, 0.15, SH, 16);
-  ab.scale.set(0.75, 1, 1.05 * b);
-  torso.add(ab);
-  torso.add(mesh(rbox(0.26, 0.32, 0.44 * b, 0.1), SH, 0, 0.46, 0)); // chest
+  // pelvis with the seat pushed back, then a V-shaped trunk: waist, ribcage, broad chest,
+  // and the trapezius sloping from the neck to the shoulders
+  torso.add(organic(v3(0, -0.1, 0), v3(0, 0.14, 0), FWD, { r: [[0, 0.15], [0.35, 0.185], [0.8, 0.178], [1, 0.165]], ex: 0.66, ez: b, bulge: [[0, -0.01], [0.4, -0.018], [1, 0]], seed: 11 }, P));
+  torso.add(organic(v3(0, 0.1, 0), v3(0, 0.71, 0), FWD, { r: [[0, 0.165], [0.25, 0.168], [0.55, 0.2], [0.78, 0.212], [0.9, 0.17], [1, 0.07]], ex: 0.64, ez: b, bulge: [[0, 0], [0.6, 0.012], [1, -0.01]], folds: 0.025, foldAt: [[0, 1], [0.4, 0.4], [1, 0]], seed: 5 }, SH));
   if (s.untucked) {
     // field shirt worn over the belt: a loose hem over the hips, button placket
-    const hem = mesh(new THREE.CylinderGeometry(0.2, 0.215, 0.17, 20), SH, 0, 0.1, 0);
-    hem.scale.set(0.66, 1, 0.98 * b);
-    torso.add(hem);
+    // the hem hangs just off the hips, creased where it bunches over the belt line
+    torso.add(organic(v3(0, 0.02, 0), v3(0, 0.22, 0), FWD, { r: [[0, 0.196], [0.5, 0.19], [1, 0.176]], ex: 0.7, ez: b, bulge: [[0, -0.012], [1, 0]], folds: 0.06, foldAt: [[0, 1], [1, 0.3]], seed: 9, rings: 8 }, SH));
     torso.add(mesh(rbox(0.006, 0.2, 0.025, 0.003), SH, 0.132, 0.13, 0));
     for (let i = 0; i < 3; i++) torso.add(mesh(sph(0.006, 6, 4), M.polymer, 0.136, 0.06 + i * 0.07, 0));
   }
@@ -314,7 +354,7 @@ export function buildSoldier(s: SoldierStyle): Figure {
   // bare face (with eye protection) unless the kit wears a hood or a heavy faceplate
   const bareFace = s.helmet === 'fast' || s.helmet === 'visor' || s.helmet === 'cap' || s.helmet === 'boonie';
   const face = bareFace ? SK : cloth(0x16181c, rim); // balaclava under hoods and faceplates
-  torso.add(limb(v3(0, 0.6, 0), v3(0.01, 0.74, 0), 0.056, 0.05, face));
+  torso.add(organic(v3(0, 0.6, 0), v3(0.014, 0.76, 0), FWD, { r: [[0, 0.072], [0.45, 0.06], [1, 0.056]], ex: 0.95, ez: 1.05, rings: 8, seg: 16 }, face));
   torso.add(mesh(new THREE.CylinderGeometry(0.068, 0.078, 0.05, 16, 1, true), SH, 0.005, 0.675, 0)); // shirt collar
   if (s.untucked) {
     for (const z of [-1, 1]) {
@@ -324,7 +364,8 @@ export function buildSoldier(s: SoldierStyle): Figure {
     }
   }
   const head = new THREE.Group();
-  head.position.set(0.015, 0.8, 0);
+  head.position.set(0.018, 0.815, 0);
+  head.scale.setScalar(1.1); // closer to real proportions: about 7.5 heads tall
   torso.add(head);
   const skull = mesh(sph(0.095, 20, 16), face, 0, 0, 0);
   skull.scale.set(1.05, 1.15, 0.92);
@@ -499,6 +540,21 @@ export function buildSoldier(s: SoldierStyle): Figure {
       wg.position.set(0.47, 0.62, 0.12);
       break;
   }
+  // bladed stance: rifle shooters turn the chest so the support shoulder leads, which lets
+  // that elbow bend under the handguard. The weapon (yawed back) and the head stay on target.
+  const blade = s.hold === 'shoulder' ? 0.34 : s.hold === 'hip' ? 0.22 : 0;
+  if (blade) {
+    torso.rotation.y = -blade;
+    const c = Math.cos(blade);
+    const sn = Math.sin(blade);
+    const x = wg.position.x;
+    const z = wg.position.z;
+    // pre-rotate so the weapon stays where it was in the figure's frame
+    wg.position.x = x * c + z * sn;
+    wg.position.z = -x * sn + z * c;
+    wg.rotation.y += blade;
+    head.rotation.y = blade * 0.85;
+  }
   // arms and weapon hang on a rig pivoting about the shoulder line: tilting it raises the
   // muzzle (high ready) near walls while both shoulders stay put and the hands stay on the gun
   const rig = new THREE.Group();
@@ -556,10 +612,14 @@ export function buildSoldier(s: SoldierStyle): Figure {
     const S = v3(0.0, 0.6, side * 0.215 * b);
     const Hn = side === 1 ? handR : handL;
     const pole = side === 1 ? v3(-0.35, -0.7, 0.7) : v3(-0.1, -0.85, -0.6);
-    const E = ik(S, Hn, 0.3, 0.29, pole);
+    const E = ik(S, Hn, 0.31, 0.3, pole);
     const out = v3(0, 0, side);
-    arm.add(mesh(sph(0.076, 16, 10), U, S.x, S.y, S.z)); // deltoid
-    arm.add(limb(S, E, 0.068, 0.056, U, 16));
+    const dl = mesh(sph(0.08, 16, 10), U, S.x + 0.005, S.y + 0.005, S.z); // deltoid
+    dl.scale.set(1.05, 0.9, 1.0);
+    arm.add(dl);
+    // upper arm: deltoid into biceps / triceps, narrowing at the elbow; the sleeve creases there
+    const armOut = v3(0, 0, side);
+    arm.add(organic(S, E, armOut, { r: [[0, 0.074], [0.25, 0.07], [0.55, 0.066], [0.88, 0.056], [1, 0.054]], ex: 1.05, ez: 0.95, folds: 0.06, foldAt: [[0, 0.2], [0.6, 0.3], [1, 1]], seed: side * 3 + 2 }, U));
     // shoulder pocket with a velcro patch panel
     arm.add(along(rbox(0.06, 0.1, 0.06, 0.015), U, S, E, 0.35, out.clone().multiplyScalar(0.035)));
     arm.add(along(rbox(0.045, 0.06, 0.045, 0.004), side === -1 ? patchMat(0x8a8466) : W, S, E, 0.3, out.clone().multiplyScalar(0.045)));
@@ -567,9 +627,9 @@ export function buildSoldier(s: SoldierStyle): Figure {
     if (s.rolled) {
       // sleeve rolled just below the elbow, bare forearm
       arm.add(along(new THREE.CylinderGeometry(0.066, 0.064, 0.07, 16), U, E, Hn, 0.1));
-      arm.add(limb(E.clone().lerp(Hn, 0.15), Hn, 0.05, 0.04, SK, 14));
+      arm.add(organic(E.clone().lerp(Hn, 0.12), Hn, armOut, { r: [[0, 0.05], [0.25, 0.052], [0.75, 0.04], [1, 0.036]], ex: 0.85, ez: 1.08, rings: 10, seg: 14 }, SK));
     } else {
-      arm.add(limb(E, Hn, 0.055, 0.044, U, 14));
+      arm.add(organic(E, Hn, armOut, { r: [[0, 0.056], [0.25, 0.058], [0.8, 0.045], [1, 0.042]], ex: 0.88, ez: 1.05, folds: 0.05, foldAt: [[0, 1], [0.3, 0.3], [1, 0.4]], seed: side * 5 + 4 }, U));
       arm.add(limb(E.clone().lerp(Hn, 0.8), Hn, 0.048, 0.046, U)); // velcro cuff
     }
     if (!s.enemy) {
@@ -584,19 +644,8 @@ export function buildSoldier(s: SoldierStyle): Figure {
       arm.add(along(new THREE.CylinderGeometry(0.044, 0.044, 0.025, 14), M.rubber, E, Hn, 0.82));
       arm.add(mesh(rbox(0.035, 0.012, 0.035, 0.006), M.gunMetal, Hn.x - dir.x * 0.05, Hn.y - dir.y * 0.05 + 0.04, Hn.z - dir.z * 0.05));
     }
-    // glove: palm, curled fingers and a knuckle band, oriented along the forearm
-    const glove = mesh(rbox(0.062, 0.1, 0.088, 0.024), GL, Hn.x, Hn.y, Hn.z);
-    glove.quaternion.setFromUnitVectors(UPV, dir);
-    glove.position.addScaledVector(dir, 0.03);
-    arm.add(glove);
-    const fingers = mesh(rbox(0.07, 0.045, 0.092, 0.02), s.fingerless ? SK : GL, Hn.x, Hn.y, Hn.z);
-    fingers.quaternion.copy(glove.quaternion);
-    fingers.position.addScaledVector(dir, 0.085);
-    arm.add(fingers);
-    const knuckle = mesh(rbox(0.074, 0.02, 0.096, 0.008), M.polymer, Hn.x, Hn.y, Hn.z);
-    knuckle.quaternion.copy(glove.quaternion);
-    knuckle.position.addScaledVector(dir, 0.065);
-    arm.add(knuckle);
+    // the hand: palm, four curled fingers closed around the grip or handguard, and a thumb
+    hand(arm, Hn, dir, side === 1 ? v3(0, 1, 0) : v3(1, 0, 0), side, GL, s.fingerless ? SK : GL);
     if (s.heavy) {
       const pad = mesh(sph(0.08, 14, 10), GH, S.x, S.y + 0.03, S.z + side * 0.012);
       pad.scale.set(1.1, 0.62, 1.05);
@@ -654,6 +703,7 @@ export const KIT_LOOK: Record<string, Omit<SoldierStyle, 'accent'>> = {
     camo: 'mtp',
     plateCamo: 'mtp',
     shirt: 0xa89874,
+    shirtCamo: true,
     rolled: true,
     boots: 0x9c9078,
     gloves: 0xb39c78,

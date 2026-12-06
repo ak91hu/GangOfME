@@ -261,6 +261,7 @@ export class Renderer3D {
     plane: shared(new THREE.PlaneGeometry(1, 1)),
     cone: shared(new THREE.CylinderGeometry(0.075, 0.004, 1, 10, 1, true).rotateZ(Math.PI / 2).translate(0.5, 0, 0)),
     casing: shared(new THREE.CylinderGeometry(0.0055, 0.0055, 0.03, 6).rotateX(Math.PI / 2)),
+    ring: shared(new THREE.RingGeometry(0.75, 1, 32)),
   };
   private brass = new THREE.MeshStandardMaterial({ color: 0xc8a050, metalness: 0.85, roughness: 0.35 });
   // bullet holes: one instanced mesh, a ring buffer of wall decals
@@ -1624,7 +1625,7 @@ export class Renderer3D {
     if (len < 0.05) return;
     const h = THREE.MathUtils.clamp(m.y, 0.9, 1.6);
     const SPEED = 120; // metres per second: fast, still readable at 60 fps
-    const L = Math.min(2.2, Math.max(0.5, len * 0.45));
+    const L = Math.min(1.0, Math.max(0.3, len * 0.25)); // a short bolt, not a line across the screen
     const bolt = new THREE.Group();
     bolt.position.set(m.x, h, m.z);
     bolt.rotation.y = -Math.atan2(hz, hx);
@@ -1643,18 +1644,13 @@ export class Renderer3D {
       const span = Math.max(0.001, head - tail);
       for (const p of [flat, edge]) {
         p.position.x = (head + tail) / 2;
-        p.scale.set(span, 0.05, 1);
+        p.scale.set(span, 0.045, 1);
       }
       if (!landed && head >= len) {
         landed = true;
-        this.impact(x2, y2, h, wallHit, enemy);
+        this.impact(x2, y2, h, wallHit, enemy, hx / len, hz / len);
       }
     });
-    const line = new THREE.Mesh(this.shotGeo.plane, new THREE.MeshBasicMaterial({ color: (enemy ? new THREE.Color(0xff7a60) : new THREE.Color(0xfff0d0)).multiplyScalar(1.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-    line.rotation.set(-Math.PI / 2, 0, Math.atan2(hz, hx));
-    line.position.set(m.x + hx / 2, h, m.z + hz / 2);
-    line.scale.set(len, 0.014, 1);
-    this.addFx(line, 0.3, (k) => ((line.material as THREE.MeshBasicMaterial).opacity = 0.35 * (1 - k) * (1 - k)));
     this.lastImpact.x = x2;
     this.lastImpact.y = y2;
   }
@@ -1689,50 +1685,78 @@ export class Renderer3D {
   }
 
   /** Bullet impact: directional sparks, a dust puff, falling chips and a hole left in the wall. */
-  private impact(x: number, y: number, h: number, hit: ReturnType<Renderer3D['wallFace']>, enemy: boolean): void {
-    const nx = hit ? hit.nx : 0;
-    const ny = hit ? hit.ny : 0;
+  private impact(x: number, y: number, h: number, hit: ReturnType<Renderer3D['wallFace']>, enemy: boolean, dx: number, dy: number): void {
+    // facing back toward the shooter when no wall was struck
+    const nx = hit ? hit.nx : -dx;
+    const ny = hit ? hit.ny : -dy;
     const px = hit ? hit.px + nx * 0.02 : x;
     const py = hit ? hit.py + ny * 0.02 : y;
-    // flash
-    const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.soft, color: new THREE.Color(enemy ? 0xff9a70 : 0xffe0a0).multiplyScalar(4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    // the impact is the brightest point of the shot: a star burst, a glow and a light on the surface
+    const star = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.star, color: new THREE.Color(0xfff2d8).multiplyScalar(5), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, rotation: Math.random() * Math.PI }));
+    star.position.set(px, h, py);
+    this.addFx(star, 0.1, (k) => {
+      star.scale.setScalar(0.75 * (0.6 + k * 0.6));
+      star.material.opacity = 1 - k * k;
+    });
+    const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.soft, color: new THREE.Color(enemy ? 0xff8a60 : 0xffc870).multiplyScalar(3), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     fl.position.set(px, h, py);
-    this.addFx(fl, 0.08, (k) => {
-      fl.scale.setScalar(0.35 * (1 - k * 0.6));
+    this.addFx(fl, 0.16, (k) => {
+      fl.scale.setScalar(0.9 * (1 - k * 0.5));
       fl.material.opacity = 1 - k;
     });
+    this.flashLight(px + nx * 0.3, py + ny * 0.3, h, enemy ? 0xff8050 : 0xffc070, 9, 0.08);
     if (!hit) {
-      this.burst(x, y, h, '#ffd28a', 5, 2.5, 0.2, 0.05);
+      // a body or an object: a dark red puff and a few sparks
+      this.directional(px, py, h, nx, ny, '#ffd28a', 8, 3, 0.25, 0.05, true);
+      const mist = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.smoke, color: 0x7a1c1c, transparent: true, depthWrite: false, opacity: 0 }));
+      mist.position.set(px, h, py);
+      this.addFx(mist, 0.45, (k, dt) => {
+        mist.position.x -= nx * dt * 0.6;
+        mist.position.z -= ny * dt * 0.6;
+        mist.scale.setScalar(0.15 + k * 0.5);
+        mist.material.opacity = 0.65 * (1 - k);
+      });
       return;
     }
+    // a shock ring spreading over the struck face
+    const ring = new THREE.Mesh(this.shotGeo.ring, new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd8a0).multiplyScalar(3), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    ring.position.set(hit.px + nx * 0.01, h, hit.py + ny * 0.01);
+    ring.rotation.y = Math.atan2(nx, ny);
+    this.addFx(ring, 0.2, (k) => {
+      ring.scale.setScalar(0.06 + k * 0.5);
+      (ring.material as THREE.MeshBasicMaterial).opacity = (1 - k) * (1 - k);
+    });
     // sparks thrown back off the face
-    this.directional(px, py, h, nx, ny, '#ffcf80', 14, 5.5, 0.35, 0.05, true);
+    this.directional(px, py, h, nx, ny, '#ffcf80', 22, 6, 0.4, 0.06, true);
     // concrete chips fall away
-    this.directional(px, py, h, nx, ny, '#6b6f76', 8, 2.2, 0.6, 0.04, false);
-    // dust puffs drift out of the hole
-    for (let i = 0; i < 2; i++) {
-      const d = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.smoke, color: hit.t === T.CONT ? 0x9a8f86 : 0xa8adb4, transparent: true, depthWrite: false, opacity: 0 }));
+    this.directional(px, py, h, nx, ny, '#7a7f86', 12, 2.4, 0.7, 0.045, false);
+    // dust bursts out of the hole and hangs a moment
+    for (let i = 0; i < 3; i++) {
+      const d = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.smoke, color: hit.t === T.CONT ? 0xb0a49a : 0xc4c8ce, transparent: true, depthWrite: false, opacity: 0 }));
       d.position.set(px, h, py);
-      const sp = 0.6 + Math.random() * 0.6;
-      const life = 0.6 + Math.random() * 0.4;
+      const sp = 0.8 + Math.random() * 0.9;
+      const life = 0.8 + Math.random() * 0.5;
+      const side = (Math.random() - 0.5) * 0.6;
       this.addFx(d, life, (k, dt) => {
-        d.position.x += nx * sp * dt * (1 - k);
-        d.position.z += ny * sp * dt * (1 - k);
-        d.position.y += dt * 0.15;
-        d.scale.setScalar(0.12 + k * 0.55);
-        d.material.opacity = 0.5 * (1 - k);
+        d.position.x += (nx + ny * side) * sp * dt * (1 - k) * (1 - k);
+        d.position.z += (ny + nx * side) * sp * dt * (1 - k) * (1 - k);
+        d.position.y += dt * 0.12 - dt * k * 0.2;
+        d.scale.setScalar(0.18 + Math.sqrt(k) * 0.75);
+        d.material.opacity = 0.7 * (1 - k);
       });
     }
+    // the fresh hole glows hot for a moment
+    const ember = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.soft, color: new THREE.Color(0xff7a2a).multiplyScalar(3), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    ember.position.set(hit.px + nx * 0.03, h, hit.py + ny * 0.03);
+    ember.scale.setScalar(0.16);
+    this.addFx(ember, 1.0, (k) => (ember.material.opacity = (1 - k) * (1 - k)));
     if (hit.t !== T.WALL && hit.t !== T.CONT && hit.t !== T.WEAK) return; // cover, glass and gates take no lasting mark
-    // the mark: a decal on the face, a little above or below the line of fire
+    // the mark: a decal on the face at the point of impact
     const i = this.holeNext;
     this.holeNext = (this.holeNext + 1) % HOLES;
     this.holeTile[i] = hit.tile;
-    const hy = THREE.MathUtils.clamp(h + (Math.random() - 0.5) * 0.3, 0.3, (hit.t === T.CONT ? 2.6 : WALL_H) - 0.15);
-    // slide sideways along the face by a hair so repeated hits do not stack exactly
-    const sx = nx ? 0 : (Math.random() - 0.5) * 0.08;
-    const sz = ny ? 0 : (Math.random() - 0.5) * 0.08;
-    TMP_OBJ.position.set(hit.px + nx * 0.004 + sx, hy, hit.py + ny * 0.004 + sz);
+    const hy = THREE.MathUtils.clamp(h + (Math.random() - 0.5) * 0.04, 0.3, (hit.t === T.CONT ? 2.6 : WALL_H) - 0.15);
+    TMP_OBJ.position.set(hit.px + nx * 0.004, hy, hit.py + ny * 0.004); // exactly where the flash was
     TMP_OBJ.rotation.set(0, Math.atan2(nx, ny), Math.random() * Math.PI * 2, 'YXZ');
     TMP_OBJ.scale.setScalar(0.24 + Math.random() * 0.1); // larger than life so it reads from the game camera
     TMP_OBJ.updateMatrix();

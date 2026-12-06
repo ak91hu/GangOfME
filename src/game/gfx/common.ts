@@ -151,6 +151,91 @@ export function limb(a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number,
   m.quaternion.setFromUnitVectors(UP, d.normalize());
   return m;
 }
+/** Shape of an organic body part: radius profile along the bone plus cross-section and cloth folds. */
+export interface Organic {
+  r: [number, number][]; // [t 0..1 from a to b, radius] knots, smoothly interpolated
+  ex?: number; // cross-section scale toward `front` (depth)
+  ez?: number; // cross-section scale sideways (width)
+  bulge?: [number, number][]; // [t, offset toward front] knots: calf and glutes push back, chest pushes forward
+  folds?: number; // cloth crease depth, relative to the radius
+  foldAt?: [number, number][]; // [t, weight] knots: where the creases bunch (knees, elbows, boot tops)
+  seed?: number;
+  rings?: number;
+  seg?: number;
+}
+
+const knot = (k: [number, number][], t: number): number => {
+  if (t <= k[0][0]) return k[0][1];
+  for (let i = 1; i < k.length; i++) {
+    if (t <= k[i][0]) {
+      const u = (t - k[i - 1][0]) / (k[i][0] - k[i - 1][0]);
+      const e = u * u * (3 - 2 * u); // smoothstep between knots: rounded muscle contours
+      return k[i - 1][1] + (k[i][1] - k[i - 1][1]) * e;
+    }
+  }
+  return k[k.length - 1][1];
+};
+
+/**
+ * A body part from a to b with a muscle-like radius profile, an elliptical cross-section
+ * oriented by `front`, and optional cloth creases (bunching at joints, blousing at boots).
+ */
+export function organic(a: THREE.Vector3, b: THREE.Vector3, front: THREE.Vector3, o: Organic, mat: THREE.Material): THREE.Mesh {
+  const rings = o.rings ?? 16;
+  const seg = o.seg ?? 18;
+  const ex = o.ex ?? 1;
+  const ez = o.ez ?? 1;
+  const d = new THREE.Vector3().subVectors(b, a);
+  const len = d.length();
+  const Y = d.clone().normalize();
+  const X = front.clone().addScaledVector(Y, -front.dot(Y));
+  if (X.lengthSq() < 1e-6) X.set(1, 0, 0).addScaledVector(Y, -Y.x);
+  X.normalize();
+  const Z = new THREE.Vector3().crossVectors(X, Y);
+  const seed = o.seed ?? 1;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  for (let i = 0; i < rings; i++) {
+    const t = i / (rings - 1);
+    const r = knot(o.r, t);
+    const off = o.bulge ? knot(o.bulge, t) : 0;
+    const fw = o.folds ? o.folds * (o.foldAt ? knot(o.foldAt, t) : 1) : 0;
+    for (let j = 0; j <= seg; j++) {
+      const th = (j / seg) * Math.PI * 2;
+      // creases: wavy horizontal folds that wander around the limb
+      const crease = fw ? fw * (Math.sin(t * len * 70 + Math.sin(th * 2 + seed) * 2.2 + seed) * 0.6 + Math.sin(th * 3 + t * 9 + seed * 2) * 0.4) : 0;
+      const rr = r * (1 + crease);
+      pos.push(Math.cos(th) * rr * ex + off, t * len, Math.sin(th) * rr * ez);
+      uv.push(j / seg, t);
+    }
+  }
+  const idx: number[] = [];
+  for (let i = 0; i < rings - 1; i++) {
+    for (let j = 0; j < seg; j++) {
+      const p = i * (seg + 1) + j;
+      const q = p + seg + 1;
+      idx.push(p, q, p + 1, p + 1, q, q + 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  // weld the normals across the UV seam
+  const n = g.attributes.normal as THREE.BufferAttribute;
+  for (let i = 0; i < rings; i++) {
+    const p = i * (seg + 1);
+    const q = p + seg;
+    const v = new THREE.Vector3(n.getX(p) + n.getX(q), n.getY(p) + n.getY(q), n.getZ(p) + n.getZ(q)).normalize();
+    n.setXYZ(p, v.x, v.y, v.z);
+    n.setXYZ(q, v.x, v.y, v.z);
+  }
+  // the geometry's x / y / z become front / bone / side
+  g.applyMatrix4(new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(a));
+  return new THREE.Mesh(g, mat);
+}
+
 /** Two-bone IK: the elbow / knee position for a chain from s to h with lengths l1, l2 bending toward `pole`. */
 export function ik(s: THREE.Vector3, h: THREE.Vector3, l1: number, l2: number, pole: THREE.Vector3): THREE.Vector3 {
   const dir = new THREE.Vector3().subVectors(h, s);
