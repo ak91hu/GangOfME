@@ -313,7 +313,8 @@ export class World implements TileState {
     const t = this.tick;
     const pressed = inp.b & ~u.prevB;
     u.prevB = inp.b;
-    u.face = (inp.aim * 16) & ANG_MASK;
+    // on a Jump Cut frame the aim byte carries the target loop, not an angle
+    if (!(pressed & B.JUMP)) u.face = (inp.aim * 16) & ANG_MASK;
 
     // Jump Cut (final loop only, once)
     if (pressed & B.JUMP) {
