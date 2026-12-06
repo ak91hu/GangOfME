@@ -730,3 +730,127 @@ export function camo(name: string): THREE.Texture {
   camoCache.set(name, t);
   return t;
 }
+
+/** Muzzle flash: hot core with four long and four short spikes (white, tinted by the material). */
+export function muzzleStar(): THREE.Texture {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  g.translate(S / 2, S / 2);
+  g.globalCompositeOperation = 'lighter';
+  const spike = (len: number, w: number, a: number) => {
+    g.save();
+    g.rotate(a);
+    const gr = g.createLinearGradient(0, 0, len, 0);
+    gr.addColorStop(0, 'rgba(255,255,255,0.9)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.beginPath();
+    g.moveTo(0, -w);
+    g.lineTo(len, 0);
+    g.lineTo(0, w);
+    g.closePath();
+    g.fill();
+    g.restore();
+  };
+  for (let i = 0; i < 4; i++) spike(60, 7, (i * Math.PI) / 2 + 0.1);
+  for (let i = 0; i < 4; i++) spike(34, 5, (i * Math.PI) / 2 + Math.PI / 4 + 0.1);
+  const core = g.createRadialGradient(0, 0, 0, 0, 0, 26);
+  core.addColorStop(0, 'rgba(255,255,255,1)');
+  core.addColorStop(0.4, 'rgba(255,255,255,0.7)');
+  core.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = core;
+  g.fillRect(-S / 2, -S / 2, S, S);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Bullet streak along +u: transparent tail (u = 0) to a hot head (u = 1), soft across v. */
+export function tracerStreak(): THREE.Texture {
+  const W = 128;
+  const H = 16;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(W, H);
+  for (let y = 0; y < H; y++) {
+    const across = Math.max(0, 1 - Math.abs((y + 0.5) / H - 0.5) * 2);
+    for (let x = 0; x < W; x++) {
+      const u = (x + 0.5) / W;
+      const along = Math.pow(u, 2.2) * (u > 0.94 ? 1 - (u - 0.94) / 0.06 * 0.4 : 1);
+      const a = along * Math.pow(across, 1.6);
+      const i = (y * W + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = Math.min(255, a * 255);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Bullet hole in concrete: soot halo, chipped pale rim, dark crater and hairline cracks. */
+export function bulletHole(): THREE.Texture {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  let seed = 7;
+  const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const C0 = S / 2;
+  const soot = g.createRadialGradient(C0, C0, 8, C0, C0, 62);
+  soot.addColorStop(0, 'rgba(14,12,10,0.95)');
+  soot.addColorStop(0.5, 'rgba(24,22,20,0.55)');
+  soot.addColorStop(1, 'rgba(30,28,26,0)');
+  g.fillStyle = soot;
+  g.fillRect(0, 0, S, S);
+  // chipped rim: irregular pale fragments
+  for (let i = 0; i < 26; i++) {
+    const a = r() * Math.PI * 2;
+    const d = 20 + r() * 16;
+    g.fillStyle = `rgba(${190 + r() * 40},${185 + r() * 40},${175 + r() * 40},${0.35 + r() * 0.4})`;
+    g.beginPath();
+    const x = C0 + Math.cos(a) * d;
+    const y = C0 + Math.sin(a) * d;
+    g.moveTo(x, y);
+    for (let k = 0; k < 3; k++) g.lineTo(x + (r() - 0.5) * 14, y + (r() - 0.5) * 14);
+    g.closePath();
+    g.fill();
+  }
+  // cracks
+  g.strokeStyle = 'rgba(15,14,12,0.7)';
+  g.lineWidth = 2;
+  for (let i = 0; i < 7; i++) {
+    let a = r() * Math.PI * 2;
+    let x = C0 + Math.cos(a) * 14;
+    let y = C0 + Math.sin(a) * 8;
+    g.beginPath();
+    g.moveTo(x, y);
+    const n = 3 + Math.floor(r() * 4);
+    for (let k = 0; k < n; k++) {
+      a += (r() - 0.5) * 0.9;
+      x += Math.cos(a) * (5 + r() * 6);
+      y += Math.sin(a) * (5 + r() * 6);
+      g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  // crater and hole
+  const cr = g.createRadialGradient(C0, C0, 0, C0, C0, 22);
+  cr.addColorStop(0, 'rgba(2,2,2,1)');
+  cr.addColorStop(0.5, 'rgba(8,7,6,1)');
+  cr.addColorStop(0.8, 'rgba(50,46,42,0.85)');
+  cr.addColorStop(1, 'rgba(50,46,42,0)');
+  g.fillStyle = cr;
+  g.beginPath();
+  g.arc(C0, C0, 22, 0, Math.PI * 2);
+  g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}

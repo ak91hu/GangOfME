@@ -510,6 +510,10 @@ export function buildSoldier(s: SoldierStyle): Figure {
   extra.rig = rig;
   rigIn.add(wg);
   extra.weapon = wg;
+  const muzzle = new THREE.Object3D(); // effect anchor: muzzle flash and tracer origin
+  muzzle.position.copy(wp.muzzle);
+  wg.add(muzzle);
+  extra.muzzle = muzzle;
   wg.updateMatrix();
   const toTorso = (p: THREE.Vector3) => p.clone().applyMatrix4(wg.matrix);
   const handR = toTorso(wp.grip);

@@ -25,6 +25,9 @@ import * as TX from './textures';
 const f = (v: number) => v / ONE;
 const RAD = (Math.PI * 2) / 4096;
 const WALL_H = 2.7;
+const HOLES = 256; // bullet holes kept on the walls (oldest are reused)
+const TMP_OBJ = new THREE.Object3D();
+const ZERO_M = new THREE.Matrix4().makeScale(0, 0, 0);
 const CONT_H = 2.6;
 
 export interface Ghost {
@@ -250,7 +253,21 @@ export class Renderer3D {
   private tex = {
     soft: TX.softDot(),
     smoke: TX.smokePuff(),
+    star: TX.muzzleStar(),
+    streak: TX.tracerStreak(),
   };
+  // shared shot-effect geometry (flagged so disposeTree leaves it alone)
+  private shotGeo = {
+    plane: shared(new THREE.PlaneGeometry(1, 1)),
+    cone: shared(new THREE.CylinderGeometry(0.075, 0.004, 1, 10, 1, true).rotateZ(Math.PI / 2).translate(0.5, 0, 0)),
+    casing: shared(new THREE.CylinderGeometry(0.0055, 0.0055, 0.03, 6).rotateX(Math.PI / 2)),
+  };
+  private brass = new THREE.MeshStandardMaterial({ color: 0xc8a050, metalness: 0.85, roughness: 0.35 });
+  // bullet holes: one instanced mesh, a ring buffer of wall decals
+  private holes!: THREE.InstancedMesh;
+  private holeTile = new Int32Array(HOLES).fill(-1);
+  private holeNext = 0;
+  private lastImpact = { x: NaN, y: NaN };
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -354,6 +371,21 @@ export class Renderer3D {
     this.splashes = new THREE.InstancedMesh(ringG, new THREE.MeshBasicMaterial({ color: 0xb8c8e8, transparent: true, opacity: 0.1, depthWrite: false }), 80);
     this.splashes.frustumCulled = false;
     this.scene.add(this.splashes);
+    this.holes = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshStandardMaterial({ map: TX.bulletHole(), transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+      HOLES,
+    );
+    this.holes.frustumCulled = false;
+    this.holes.count = 0;
+    this.holes.receiveShadow = true;
+    this.scene.add(this.holes);
+  }
+
+  private clearHoles(): void {
+    this.holes.count = 0;
+    this.holeNext = 0;
+    this.holeTile.fill(-1);
   }
 
   private resetDrop(i: number, any: boolean): void {
@@ -401,6 +433,7 @@ export class Renderer3D {
     this.ghosts = [];
     for (const o of this.fx) o.obj.removeFromParent();
     this.fx = [];
+    this.clearHoles(); // a new loop: the walls are fresh again
   }
 
   // --- projections ----------------------------------------------------------------------
@@ -430,6 +463,7 @@ export class Renderer3D {
   // --- level construction ------------------------------------------------------------------
   private buildLevel(w: World): void {
     this.levelId = w.level.id;
+    this.clearHoles();
     for (const c of [...this.levelGroup.children]) {
       this.levelGroup.remove(c);
       disposeTree(c);
@@ -1017,6 +1051,7 @@ export class Renderer3D {
     this.syncEnemies(w, dt, opt.showCones);
     this.syncObjects(w, dt);
     this.updateFx(dt);
+    this.pruneHoles(w);
     this.updateAtmosphere(dt, opt.reduceMotion || this.noRainNoise);
 
     // post
@@ -1504,6 +1539,253 @@ export class Renderer3D {
     this.fx = keep;
   }
 
+  /** World position of the shooter's muzzle (figure anchor if one stands at the shot origin). */
+  private muzzleAt(x: number, y: number, a: number, out: THREE.Vector3): THREE.Vector3 {
+    let best: MD.Figure | null = null;
+    let bd = 0.7 * 0.7;
+    const test = (fig: MD.Figure | null) => {
+      if (!fig || !fig.extra.muzzle || fig.dead >= 0) return;
+      const d = (fig.root.position.x - x) ** 2 + (fig.root.position.z - y) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = fig;
+      }
+    };
+    for (const v of this.units.values()) test(v.fig);
+    for (const v of this.enemies.values()) test(v.fig);
+    if (best) {
+      (best as MD.Figure).extra.muzzle.getWorldPosition(out);
+      // the drawn figure may lag the sim a little; keep the flash on the line of fire
+      if ((out.x - x) ** 2 + (out.z - y) ** 2 < 1.4 * 1.4 && out.y > 0.5 && out.y < 2.2) return out;
+    }
+    return out.set(x + Math.cos(a) * 0.65, 1.3, y + Math.sin(a) * 0.65);
+  }
+
+  /** One gunshot: muzzle flash, smoke and an ejected casing, a travelling tracer, then the impact. */
+  private shot(w: World, x1: number, y1: number, x2: number, y2: number, enemy: boolean): void {
+    const a = Math.atan2(y2 - y1, x2 - x1);
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const m = this.muzzleAt(x1, y1, a, new THREE.Vector3());
+    const hot = new THREE.Color(enemy ? 0xff8a5a : 0xffd79a);
+
+    // muzzle flash: a star sprite facing the camera plus a short forward cone
+    const star = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.star, color: hot.clone().multiplyScalar(4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, rotation: Math.random() * Math.PI }));
+    star.position.copy(m);
+    const s0 = 0.32 + Math.random() * 0.14;
+    this.addFx(star, 0.065, (k) => {
+      star.scale.setScalar(s0 * (1 - k * 0.5));
+      star.material.opacity = 1 - k;
+    });
+    const cone = new THREE.Mesh(this.shotGeo.cone, new THREE.MeshBasicMaterial({ color: hot.clone().multiplyScalar(5), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    cone.position.copy(m);
+    cone.rotation.y = -a;
+    const cl = 0.22 + Math.random() * 0.12;
+    this.addFx(cone, 0.05, (k) => {
+      cone.scale.set(cl * (1 + k * 0.6), 1 - k * 0.4, 1 - k * 0.4);
+      (cone.material as THREE.MeshBasicMaterial).opacity = 1 - k;
+    });
+    this.flashLight(m.x + ca * 0.1, m.z + sa * 0.1, m.y, enemy ? 0xff6a40 : 0xffc880, 14, 0.05);
+    // a wisp of propellant smoke
+    const puff = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.smoke, color: 0xb8bcc4, transparent: true, depthWrite: false, opacity: 0 }));
+    puff.position.set(m.x + ca * 0.12, m.y, m.z + sa * 0.12);
+    this.addFx(puff, 0.7, (k, dt) => {
+      puff.position.x += ca * dt * 0.5 * (1 - k);
+      puff.position.z += sa * dt * 0.5 * (1 - k);
+      puff.position.y += dt * 0.35;
+      puff.scale.setScalar(0.12 + k * 0.45);
+      puff.material.opacity = 0.32 * (1 - k);
+    });
+    // ejected casing: flies out to the right, falls and bounces once
+    const cs = new THREE.Mesh(this.shotGeo.casing, this.brass);
+    cs.userData.shared = true;
+    cs.position.set(m.x - ca * 0.4, m.y - 0.02, m.z - sa * 0.4);
+    const vel = new THREE.Vector3(-sa * (1.3 + Math.random()) - ca * 0.3, 1.4 + Math.random() * 0.8, ca * (1.3 + Math.random()) - sa * 0.3);
+    const spin = new THREE.Vector3(Math.random() * 30, Math.random() * 30, Math.random() * 30);
+    this.addFx(cs, 0.9, (k, dt) => {
+      vel.y -= 9.8 * dt;
+      cs.position.addScaledVector(vel, dt);
+      if (cs.position.y < 0.01) {
+        cs.position.y = 0.01;
+        vel.y = Math.abs(vel.y) * 0.35;
+        vel.x *= 0.5;
+        vel.z *= 0.5;
+        spin.multiplyScalar(0.5);
+      }
+      cs.rotation.x += spin.x * dt;
+      cs.rotation.y += spin.y * dt;
+      cs.rotation.z += spin.z * dt;
+    });
+
+    // tracer: a hot streak that travels to the target, then a faint line that lingers
+    const hx = x2 - m.x;
+    const hz = y2 - m.z;
+    const len = Math.hypot(hx, hz);
+    if (len < 0.05) return;
+    const h = THREE.MathUtils.clamp(m.y, 0.9, 1.6);
+    const SPEED = 120; // metres per second: fast, still readable at 60 fps
+    const L = Math.min(2.2, Math.max(0.5, len * 0.45));
+    const bolt = new THREE.Group();
+    bolt.position.set(m.x, h, m.z);
+    bolt.rotation.y = -Math.atan2(hz, hx);
+    const boltMat = new THREE.MeshBasicMaterial({ map: this.tex.streak, color: (enemy ? new THREE.Color(0xff5a4a) : new THREE.Color(0xffe6b0)).multiplyScalar(7), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    const flat = new THREE.Mesh(this.shotGeo.plane, boltMat);
+    flat.rotation.x = -Math.PI / 2;
+    const edge = new THREE.Mesh(this.shotGeo.plane, boltMat);
+    bolt.add(flat, edge);
+    const wallHit = this.wallFace(w, m.x, m.z, x2, y2);
+    let landed = false;
+    let t = 0;
+    this.addFx(bolt, (len + L) / SPEED + 0.02, (_k, dt) => {
+      t += dt;
+      const head = Math.min(len, t * SPEED);
+      const tail = Math.min(len, Math.max(0, t * SPEED - L));
+      const span = Math.max(0.001, head - tail);
+      for (const p of [flat, edge]) {
+        p.position.x = (head + tail) / 2;
+        p.scale.set(span, 0.05, 1);
+      }
+      if (!landed && head >= len) {
+        landed = true;
+        this.impact(x2, y2, h, wallHit, enemy);
+      }
+    });
+    const line = new THREE.Mesh(this.shotGeo.plane, new THREE.MeshBasicMaterial({ color: (enemy ? new THREE.Color(0xff7a60) : new THREE.Color(0xfff0d0)).multiplyScalar(1.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    line.rotation.set(-Math.PI / 2, 0, Math.atan2(hz, hx));
+    line.position.set(m.x + hx / 2, h, m.z + hz / 2);
+    line.scale.set(len, 0.014, 1);
+    this.addFx(line, 0.3, (k) => ((line.material as THREE.MeshBasicMaterial).opacity = 0.35 * (1 - k) * (1 - k)));
+    this.lastImpact.x = x2;
+    this.lastImpact.y = y2;
+  }
+
+  /** The wall face a shot ending at (x2, y2) struck, if any: tile, outward normal and face plane. */
+  private wallFace(w: World, x1: number, y1: number, x2: number, y2: number): { tile: number; t: number; nx: number; ny: number; px: number; py: number } | null {
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    if (len < 0.05) return null;
+    const dx = (x2 - x1) / len;
+    const dy = (y2 - y1) / len;
+    const g = w.grid;
+    const tx = Math.floor(x2 + dx * 0.08);
+    const ty = Math.floor(y2 + dy * 0.08);
+    const t = g.get(tx, ty);
+    if (!(t === T.WALL || t === T.CONT || t === T.WEAK || t === T.LOW || t === T.GLASS || (t === T.GATE && w.gateClosed(ty * g.w + tx)))) return null;
+    const fx_ = x2 - tx;
+    const fy_ = y2 - ty;
+    const faces = [
+      { d: dx > 0 ? Math.abs(fx_) : 9, nx: -1, ny: 0 },
+      { d: dx < 0 ? Math.abs(1 - fx_) : 9, nx: 1, ny: 0 },
+      { d: dy > 0 ? Math.abs(fy_) : 9, nx: 0, ny: -1 },
+      { d: dy < 0 ? Math.abs(1 - fy_) : 9, nx: 0, ny: 1 },
+    ];
+    faces.sort((p, q) => p.d - q.d);
+    const fc = faces[0];
+    if (fc.d > 0.2) return null;
+    // the face plane: tile edge (containers are inset 3 cm)
+    const inset = t === T.CONT ? 0.03 : 0;
+    const px = fc.nx ? tx + (fc.nx > 0 ? 1 - inset : inset) : x2;
+    const py = fc.ny ? ty + (fc.ny > 0 ? 1 - inset : inset) : y2;
+    return { tile: ty * g.w + tx, t, nx: fc.nx, ny: fc.ny, px, py };
+  }
+
+  /** Bullet impact: directional sparks, a dust puff, falling chips and a hole left in the wall. */
+  private impact(x: number, y: number, h: number, hit: ReturnType<Renderer3D['wallFace']>, enemy: boolean): void {
+    const nx = hit ? hit.nx : 0;
+    const ny = hit ? hit.ny : 0;
+    const px = hit ? hit.px + nx * 0.02 : x;
+    const py = hit ? hit.py + ny * 0.02 : y;
+    // flash
+    const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.soft, color: new THREE.Color(enemy ? 0xff9a70 : 0xffe0a0).multiplyScalar(4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    fl.position.set(px, h, py);
+    this.addFx(fl, 0.08, (k) => {
+      fl.scale.setScalar(0.35 * (1 - k * 0.6));
+      fl.material.opacity = 1 - k;
+    });
+    if (!hit) {
+      this.burst(x, y, h, '#ffd28a', 5, 2.5, 0.2, 0.05);
+      return;
+    }
+    // sparks thrown back off the face
+    this.directional(px, py, h, nx, ny, '#ffcf80', 14, 5.5, 0.35, 0.05, true);
+    // concrete chips fall away
+    this.directional(px, py, h, nx, ny, '#6b6f76', 8, 2.2, 0.6, 0.04, false);
+    // dust puffs drift out of the hole
+    for (let i = 0; i < 2; i++) {
+      const d = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex.smoke, color: hit.t === T.CONT ? 0x9a8f86 : 0xa8adb4, transparent: true, depthWrite: false, opacity: 0 }));
+      d.position.set(px, h, py);
+      const sp = 0.6 + Math.random() * 0.6;
+      const life = 0.6 + Math.random() * 0.4;
+      this.addFx(d, life, (k, dt) => {
+        d.position.x += nx * sp * dt * (1 - k);
+        d.position.z += ny * sp * dt * (1 - k);
+        d.position.y += dt * 0.15;
+        d.scale.setScalar(0.12 + k * 0.55);
+        d.material.opacity = 0.5 * (1 - k);
+      });
+    }
+    if (hit.t !== T.WALL && hit.t !== T.CONT && hit.t !== T.WEAK) return; // cover, glass and gates take no lasting mark
+    // the mark: a decal on the face, a little above or below the line of fire
+    const i = this.holeNext;
+    this.holeNext = (this.holeNext + 1) % HOLES;
+    this.holeTile[i] = hit.tile;
+    const hy = THREE.MathUtils.clamp(h + (Math.random() - 0.5) * 0.3, 0.3, (hit.t === T.CONT ? 2.6 : WALL_H) - 0.15);
+    // slide sideways along the face by a hair so repeated hits do not stack exactly
+    const sx = nx ? 0 : (Math.random() - 0.5) * 0.08;
+    const sz = ny ? 0 : (Math.random() - 0.5) * 0.08;
+    TMP_OBJ.position.set(hit.px + nx * 0.004 + sx, hy, hit.py + ny * 0.004 + sz);
+    TMP_OBJ.rotation.set(0, Math.atan2(nx, ny), Math.random() * Math.PI * 2, 'YXZ');
+    TMP_OBJ.scale.setScalar(0.24 + Math.random() * 0.1); // larger than life so it reads from the game camera
+    TMP_OBJ.updateMatrix();
+    this.holes.setMatrixAt(i, TMP_OBJ.matrix);
+    this.holes.count = Math.max(this.holes.count, i + 1);
+    this.holes.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Particles thrown off a surface: spray along the normal (nx, ny), with gravity. */
+  private directional(x: number, y: number, h: number, nx: number, ny: number, color: string, n: number, speed: number, life: number, size: number, glow: boolean): void {
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(n * 3);
+    const vel: number[] = [];
+    for (let i = 0; i < n; i++) {
+      pos.set([x, h, y], i * 3);
+      const s = speed * (0.35 + Math.random() * 0.65);
+      const a = (Math.random() - 0.5) * 2.2; // spread across the face
+      const ox = nx * Math.cos(a) - ny * Math.sin(a);
+      const oy = ny * Math.cos(a) + nx * Math.sin(a);
+      vel.push(ox * s, (Math.random() - 0.3) * speed * 0.6, oy * s);
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({ color: glow ? new THREE.Color(color).multiplyScalar(5) : new THREE.Color(color), size, transparent: true, depthWrite: false, blending: glow ? THREE.AdditiveBlending : THREE.NormalBlending });
+    const pts = new THREE.Points(geo, mat);
+    this.addFx(pts, life, (k, dt) => {
+      const p = geo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < n; i++) {
+        vel[i * 3 + 1] -= dt * (glow ? 6 : 9.8);
+        p.array[i * 3] += vel[i * 3] * dt;
+        p.array[i * 3 + 1] = Math.max(0.02, (p.array[i * 3 + 1] as number) + vel[i * 3 + 1] * dt);
+        p.array[i * 3 + 2] += vel[i * 3 + 2] * dt;
+      }
+      p.needsUpdate = true;
+      mat.opacity = glow ? 1 - k : 1 - k * k;
+    });
+  }
+
+  /** Hide marks on walls that are no longer there (breached walls, opened gates). */
+  private pruneHoles(w: World): void {
+    if (!this.holes.count) return;
+    let dirty = false;
+    for (let i = 0; i < this.holes.count; i++) {
+      const tile = this.holeTile[i];
+      if (tile < 0) continue;
+      const t = w.grid.t[tile];
+      if (t === T.WALL || t === T.CONT || t === T.WEAK) continue;
+      this.holeTile[i] = -1;
+      this.holes.setMatrixAt(i, ZERO_M);
+      dirty = true;
+    }
+    if (dirty) this.holes.instanceMatrix.needsUpdate = true;
+  }
+
   private tracer(x1: number, y1: number, x2: number, y2: number, color: string, width = 0.035): void {
     const len = Math.hypot(x2 - x1, y2 - y1);
     if (len < 0.05) return;
@@ -1595,21 +1877,16 @@ export class Renderer3D {
       const y = f(v.y);
       const col = v.c === undefined ? C.text : v.c === -1 || v.c === -2 ? C.enemy : v.c === 9 ? C.present : unitColor(v.c, v.c === w.presentId);
       switch (v.k) {
-        case 'tracer': {
-          const x2 = f(v.x2!);
-          const y2 = f(v.y2!);
-          this.tracer(x, y, x2, y2, v.c === -1 ? '#ff5a4a' : '#ffe2a0');
-          // muzzle flash
-          const a = Math.atan2(y2 - y, x2 - x);
-          this.flashLight(x + Math.cos(a) * 0.6, y + Math.sin(a) * 0.6, 1.3, v.c === -1 ? 0xff6040 : 0xffd090, 40, 0.06);
+        case 'tracer':
+          this.shot(w, x, y, f(v.x2!), f(v.y2!), v.c === -1);
           break;
-        }
         case 'arc':
           this.tracer(x, y, f(v.x2!), f(v.y2!), col, 0.06);
           this.flashLight(f(v.x2!), f(v.y2!), 1.2, 0x4fd0ff, 60, 0.12);
           break;
         case 'spark':
-          this.burst(x, y, 1.1, '#ffd28a', 6, 4, 0.25);
+          // wall hits already got a full impact from the tracer; this is a ricochet off a shield
+          if (Math.abs(x - this.lastImpact.x) > 0.02 || Math.abs(y - this.lastImpact.y) > 0.02) this.burst(x, y, 1.1, '#ffd28a', 10, 4, 0.3);
           break;
         case 'dmg':
           if (profile.settings.dmgNumbers) this.texts.push({ x: x + (Math.random() - 0.5) * 0.4, y, h: 2.2, vy: 1.4, life: 0.7, max: 0.7, color: v.c === -2 ? C.enemy : '#ffffff', text: '−' + v.v, size: 1 });
@@ -1981,10 +2258,17 @@ function findTile(g: World['grid'], tile: number): { x: number; y: number } | nu
   return null;
 }
 
+/** Mark geometry as shared between effects so disposeTree keeps it. */
+function shared<G extends THREE.BufferGeometry>(g: G): G {
+  g.userData.shared = true;
+  return g;
+}
+
 function disposeTree(o: THREE.Object3D, materials = false): void {
   o.traverse((c) => {
     const m = c as THREE.Mesh;
-    if (m.geometry) m.geometry.dispose();
+    if (m.userData.shared) return; // shared geometry and material (casings)
+    if (m.geometry && !m.geometry.userData.shared) m.geometry.dispose();
     if (materials && m.material && !Array.isArray(m.material)) {
       const mat = m.material as THREE.Material & { map?: THREE.Texture };
       if (!(mat as any).isShaderMaterial) mat.dispose();
