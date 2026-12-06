@@ -261,27 +261,6 @@ export function grating(): PbrSet {
   });
 }
 
-/** Painted concrete wall with grime toward the bottom (v = 0 at the bottom edge). */
-export function wallPaint(): PbrSet {
-  const S = 256;
-  return make('wall', S, () => {
-    const n = noiseField(S, 61, 6, 5);
-    const streak = noiseField(S, 67, 16, 2);
-    const height = new Float32Array(S * S);
-    const rough = new Float32Array(S * S);
-    const albedo = colorCanvas(S, (i, x, y) => {
-      const bottom = y / S; // canvas y grows downward = toward the wall bottom
-      const grime = Math.pow(bottom, 3) * 0.6 + (streak[(x % S)] - 0.5) * 0.1;
-      const v = 0.36 + (n[i] - 0.5) * 0.12 - grime * 0.35;
-      height[i] = n[i];
-      rough[i] = 0.8 - grime * 0.3;
-      const panel = x % 128 < 2 ? 0.6 : 1;
-      return [v * 0.8 * panel * 255, v * 0.86 * panel * 255, v * 0.98 * panel * 255];
-    });
-    return { albedo, rough: grayCanvas(rough, S), height, nStrength: 1.4 };
-  });
-}
-
 /** Cracked plasterboard with yellow-black hazard tape: the breachable weak wall. */
 export function weakWall(): PbrSet {
   const S = 256;
@@ -441,6 +420,230 @@ export function smokePuff(): THREE.Texture {
     }
   }
   ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// --- tall wall textures: 1 m wide × 2.7 m high (UV u = metres along the wall, v = 0..1 up the wall) ---
+const WALL_PX_W = 256;
+const WALL_PX_H = 704;
+
+function tallSet(key: string, build: (S: { w: number; h: number }) => { albedo: HTMLCanvasElement; rough: Float32Array; height: Float32Array; nStrength: number }): PbrSet {
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const w = WALL_PX_W;
+  const h = WALL_PX_H;
+  const b = build({ w, h });
+  const rough = document.createElement('canvas');
+  rough.width = w;
+  rough.height = h;
+  const rc = rough.getContext('2d')!;
+  const rimg = rc.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) {
+    const g = Math.max(0, Math.min(255, b.rough[i] * 255));
+    rimg.data[i * 4] = rimg.data[i * 4 + 1] = rimg.data[i * 4 + 2] = g;
+    rimg.data[i * 4 + 3] = 255;
+  }
+  rc.putImageData(rimg, 0, 0);
+  // normal map from the height field
+  const nc = document.createElement('canvas');
+  nc.width = w;
+  nc.height = h;
+  const nctx = nc.getContext('2d')!;
+  const nimg = nctx.createImageData(w, h);
+  const H = (x: number, y: number) => b.height[Math.max(0, Math.min(h - 1, y)) * w + ((x + w) % w)];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (H(x + 1, y) - H(x - 1, y)) * b.nStrength;
+      const dy = (H(x, y + 1) - H(x, y - 1)) * b.nStrength;
+      const l = Math.hypot(dx, dy, 1);
+      const i = (y * w + x) * 4;
+      nimg.data[i] = ((-dx / l) * 0.5 + 0.5) * 255;
+      nimg.data[i + 1] = ((dy / l) * 0.5 + 0.5) * 255;
+      nimg.data[i + 2] = (1 / l) * 255;
+      nimg.data[i + 3] = 255;
+    }
+  }
+  nctx.putImageData(nimg, 0, 0);
+  const mk = (c: HTMLCanvasElement, srgb: boolean) => {
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.ClampToEdgeWrapping;
+    t.anisotropy = 8;
+    t.flipY = true;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const set = { map: mk(b.albedo, true), roughnessMap: mk(rough, false), normalMap: mk(nc, false) };
+  cache.set(key, set);
+  return set;
+}
+
+/**
+ * Interior wall: painted concrete blocks (40 × 20 cm), dark lower band up to 1.1 m,
+ * a yellow safety stripe, light upper paint, grime and water streaks near the floor.
+ * Canvas y = 0 is the top of the wall.
+ */
+export function interiorWall(): PbrSet {
+  return tallSet('wallIn', ({ w, h }) => {
+    const n = noiseField(256, 211, 8, 5);
+    const streak = noiseField(256, 223, 24, 2);
+    const ppm = h / 2.7; // pixels per metre
+    const height = new Float32Array(w * h);
+    const rough = new Float32Array(w * h);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d')!;
+    const img = ctx.createImageData(w, h);
+    const bw = 0.4 * ppm;
+    const bh = 0.2 * ppm;
+    for (let y = 0; y < h; y++) {
+      const hm = (h - y) / ppm; // metres above the floor
+      const row = Math.floor(y / bh);
+      const off = row % 2 ? bw / 2 : 0;
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        const nv = n[(y % 256) * 256 + x];
+        const mortar = (x + off) % bw < 2.2 || y % bh < 2.2;
+        let r: number, g: number, b: number;
+        if (hm < 1.1) [r, g, b] = [52, 62, 78]; // dark lower band
+        else if (hm < 1.18) [r, g, b] = [214, 168, 34]; // safety stripe
+        else [r, g, b] = [150, 158, 168]; // light upper paint
+        const v = 0.86 + (nv - 0.5) * 0.22;
+        // grime toward the floor, water streaks from the top
+        const grime = Math.max(0, 1 - hm / 0.6) * 0.45 + Math.max(0, (streak[(y % 256) * 256 + x] - 0.62)) * 0.9 * (hm > 1.2 ? 1 : 0.4);
+        const k = v * (1 - grime) * (mortar ? 0.72 : 1);
+        img.data[i * 4] = r * k;
+        img.data[i * 4 + 1] = g * k;
+        img.data[i * 4 + 2] = b * k;
+        img.data[i * 4 + 3] = 255;
+        height[i] = mortar ? 0 : 0.6 + nv * 0.25;
+        rough[i] = mortar ? 0.95 : hm < 1.18 ? 0.45 : 0.7 - grime * 0.2;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return { albedo: c, rough, height, nStrength: 2.2 };
+  });
+}
+
+/**
+ * Exterior wall: vertical corrugated steel siding over a 40 cm concrete plinth,
+ * with rust runs and dirt splashed up from the ground.
+ */
+export function exteriorWall(): PbrSet {
+  return tallSet('wallOut', ({ w, h }) => {
+    const n = noiseField(256, 241, 6, 5);
+    const rust = noiseField(256, 251, 5, 4);
+    const ppm = h / 2.7;
+    const height = new Float32Array(w * h);
+    const rough = new Float32Array(w * h);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d')!;
+    const img = ctx.createImageData(w, h);
+    for (let y = 0; y < h; y++) {
+      const hm = (h - y) / ppm;
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        const nv = n[(y % 256) * 256 + x];
+        let r: number, g: number, b: number, hh: number, ro: number;
+        if (hm < 0.4) {
+          const v = 0.42 + (nv - 0.5) * 0.25;
+          [r, g, b] = [150 * v, 152 * v, 156 * v];
+          hh = nv * 0.5;
+          ro = 0.9;
+        } else {
+          const ridge = 0.5 + 0.5 * Math.sin((x / w) * Math.PI * 2 * 6);
+          const rr = Math.max(0, (rust[(y % 256) * 256 + x] - 0.6) * 3) * Math.min(1, (2.7 - hm) * 0.8 + 0.3);
+          const v = (0.62 + ridge * 0.16 + (nv - 0.5) * 0.12) * (1 - Math.max(0, 1 - (hm - 0.4) / 0.5) * 0.35);
+          r = (88 * (1 - rr) + 120 * rr) * v * 1.6;
+          g = (104 * (1 - rr) + 62 * rr) * v * 1.6;
+          b = (118 * (1 - rr) + 34 * rr) * v * 1.6;
+          hh = ridge;
+          ro = 0.42 + rr * 0.4 + (nv - 0.5) * 0.1;
+        }
+        img.data[i * 4] = r;
+        img.data[i * 4 + 1] = g;
+        img.data[i * 4 + 2] = b;
+        img.data[i * 4 + 3] = 255;
+        height[i] = hh;
+        rough[i] = ro;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return { albedo: c, rough, height, nStrength: 3 };
+  });
+}
+
+/** Woven fabric (ripstop) for uniforms: albedo-neutral, used as roughness + normal detail. */
+export function fabric(): PbrSet {
+  const S = 128;
+  return make('fabric', S, () => {
+    const n = noiseField(S, 301, 16, 3);
+    const height = new Float32Array(S * S);
+    const rough = new Float32Array(S * S);
+    const albedo = colorCanvas(S, (i, x, y) => {
+      const weave = (Math.sin(x * 1.6) * Math.sin(y * 1.6) + 1) / 2;
+      const grid = x % 16 === 0 || y % 16 === 0 ? 0.85 : 1; // ripstop grid
+      height[i] = weave * 0.6 + n[i] * 0.4;
+      rough[i] = 0.82 + (n[i] - 0.5) * 0.1;
+      const v = (0.86 + weave * 0.1 + (n[i] - 0.5) * 0.12) * grid;
+      return [v * 255, v * 255, v * 255];
+    });
+    return { albedo, rough: grayCanvas(rough, S), height, nStrength: 1.6 };
+  });
+}
+
+/** Painted steel with scratches and edge wear (tinted by material color). */
+export function paintedMetal(): PbrSet {
+  const S = 256;
+  return make('paintedMetal', S, () => {
+    const n = noiseField(S, 311, 6, 5);
+    const height = new Float32Array(S * S);
+    const rough = new Float32Array(S * S);
+    const albedo = colorCanvas(S, (i) => {
+      const chip = n[i] > 0.72 ? 1 : 0;
+      height[i] = chip ? 0 : 0.5;
+      rough[i] = chip ? 0.35 : 0.55 + (n[i] - 0.5) * 0.2;
+      const v = chip ? 0.45 : 0.9 + (n[i] - 0.5) * 0.15;
+      return [v * 255, v * 255, v * 255];
+    });
+    const ctx = albedo.getContext('2d')!;
+    const r = new Rng(17);
+    ctx.strokeStyle = 'rgba(40,40,44,0.5)';
+    for (let i = 0; i < 40; i++) {
+      ctx.lineWidth = r.range(0.4, 1);
+      ctx.beginPath();
+      const x = r.range(0, S);
+      const y = r.range(0, S);
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + r.range(-30, 30), y + r.range(-8, 8));
+      ctx.stroke();
+    }
+    return { albedo, rough: grayCanvas(rough, S), height, nStrength: 1.5 };
+  });
+}
+
+/** A small sign plate texture (white text on a colored plate). */
+export function signPlate(text: string, bg: string, fg = '#f2f2f2', w = 256, h = 96): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = fg;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(6, 6, w - 12, h - 12);
+  ctx.fillStyle = fg;
+  ctx.font = `700 ${Math.round(h * 0.34)}px "Chakra Petch", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const lines = text.split('\n');
+  lines.forEach((l, i) => ctx.fillText(l, w / 2, h / 2 + (i - (lines.length - 1) / 2) * h * 0.36));
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;

@@ -1,7 +1,6 @@
-// Material UI kit for canvas HUD elements, following the art direction:
-// brushed-metal frames with micro-scratches and a 1 px edge light, refractive dark
-// glass, engraved rubber keycaps, cassette labels with handwritten numbers, a
-// mechanical rolling tape counter, VHS reels and a liquid-light glass ring.
+// Canvas HUD kit, sharing the menus' tactical design: smoked-glass plates with angled
+// corners, hairline edges and corner brackets, dark glass, keycaps, roster cards with
+// 3D portraits, a mechanical rolling tape counter, VHS reels and a liquid-light ring.
 import { hexA } from '../palette';
 
 type Ctx = CanvasRenderingContext2D;
@@ -12,44 +11,6 @@ export const FONT = {
   body: 'Inter, sans-serif',
   hand: 'Caveat, "Chakra Petch", cursive',
 };
-
-let brushed: HTMLCanvasElement | null = null;
-/** Horizontal brushed-metal texture (cached). */
-function brushedCanvas(): HTMLCanvasElement {
-  if (brushed) return brushed;
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 128;
-  const x = c.getContext('2d')!;
-  x.fillStyle = '#3b414b';
-  x.fillRect(0, 0, c.width, c.height);
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 900; i++) {
-    const y = rnd() * c.height;
-    const l = 30 + rnd() * 260;
-    const v = Math.floor(40 + rnd() * 70);
-    x.strokeStyle = `rgba(${v + 30},${v + 34},${v + 42},${0.08 + rnd() * 0.18})`;
-    x.lineWidth = 0.6 + rnd() * 0.8;
-    x.beginPath();
-    const sx = rnd() * c.width;
-    x.moveTo(sx, y);
-    x.lineTo(sx + l, y + (rnd() - 0.5) * 0.6);
-    x.stroke();
-  }
-  brushed = c;
-  return c;
-}
-
-const patterns = new WeakMap<Ctx, CanvasPattern>();
-function brushedPattern(ctx: Ctx): CanvasPattern {
-  let p = patterns.get(ctx);
-  if (!p) {
-    p = ctx.createPattern(brushedCanvas(), 'repeat')!;
-    patterns.set(ctx, p);
-  }
-  return p;
-}
 
 export function rr(ctx: Ctx, x: number, y: number, w: number, h: number, r: number): void {
   r = Math.max(0, Math.min(r, w / 2, h / 2));
@@ -62,93 +23,74 @@ export function rr(ctx: Ctx, x: number, y: number, w: number, h: number, r: numb
   ctx.closePath();
 }
 
-function hash(a: number, b: number): number {
-  let h = (Math.round(a) * 374761393 + Math.round(b) * 668265263) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-function screw(ctx: Ctx, x: number, y: number, r = 2.6): void {
-  const g = ctx.createRadialGradient(x - r * 0.4, y - r * 0.4, 0, x, y, r);
-  g.addColorStop(0, '#c9ced6');
-  g.addColorStop(1, '#3a3f47');
-  ctx.fillStyle = g;
+/** Path of a rectangle with two cut corners (top-left, bottom-right): the tactical plate shape. */
+export function angled(ctx: Ctx, x: number, y: number, w: number, h: number, c: number): void {
+  c = Math.min(c, w / 2, h / 2);
   ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(10,12,16,0.8)';
-  ctx.lineWidth = 0.9;
-  const a = hash(x, y) * Math.PI;
-  ctx.beginPath();
-  ctx.moveTo(x - Math.cos(a) * r * 0.7, y - Math.sin(a) * r * 0.7);
-  ctx.lineTo(x + Math.cos(a) * r * 0.7, y + Math.sin(a) * r * 0.7);
-  ctx.stroke();
+  ctx.moveTo(x + c, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w, y + h - c);
+  ctx.lineTo(x + w - c, y + h);
+  ctx.lineTo(x, y + h);
+  ctx.lineTo(x, y + c);
+  ctx.closePath();
 }
 
 /**
- * A brushed-metal frame holding a dark glass pane. Returns the inner (glass) rect.
- * `accent` tints the edge light.
+ * HUD plate (shares the menus' design): smoked glass with an angled outline, a hairline
+ * edge, a faint top sheen and L-shaped corner brackets in the accent color. Returns
+ * the inner content rect.
  */
 export function metalPanel(ctx: Ctx, x: number, y: number, w: number, h: number, opt: { r?: number; border?: number; accent?: string; screws?: boolean; glassAlpha?: number } = {}): { x: number; y: number; w: number; h: number } {
-  const r = opt.r ?? 10;
-  const b = opt.border ?? 5;
+  const b = Math.max(3, (opt.border ?? 5) - 1);
+  const c = Math.min(12, (opt.r ?? 10) + 2);
+  const acc = opt.accent ?? '#2ee6ff';
+  const a = opt.glassAlpha ?? 0.86;
   ctx.save();
-  // drop shadow
-  ctx.shadowColor = 'rgba(0,0,0,0.65)';
-  ctx.shadowBlur = 18;
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 20;
   ctx.shadowOffsetY = 6;
-  rr(ctx, x, y, w, h, r);
-  ctx.fillStyle = '#2b3038';
+  angled(ctx, x, y, w, h, c);
+  const bg = ctx.createLinearGradient(x, y, x + w * 0.4, y + h);
+  bg.addColorStop(0, `rgba(18,26,44,${a})`);
+  bg.addColorStop(1, `rgba(6,9,16,${Math.min(1, a + 0.06)})`);
+  ctx.fillStyle = bg;
   ctx.fill();
-  ctx.restore();
-  // brushed metal
+  ctx.shadowColor = 'transparent';
+  // top sheen
   ctx.save();
-  rr(ctx, x, y, w, h, r);
   ctx.clip();
-  ctx.fillStyle = brushedPattern(ctx);
-  ctx.fillRect(x, y, w, h);
-  const sh = ctx.createLinearGradient(0, y, 0, y + h);
-  sh.addColorStop(0, 'rgba(255,255,255,0.22)');
-  sh.addColorStop(0.45, 'rgba(255,255,255,0.03)');
-  sh.addColorStop(1, 'rgba(0,0,0,0.35)');
+  const sh = ctx.createLinearGradient(0, y, 0, y + Math.min(30, h * 0.4));
+  sh.addColorStop(0, 'rgba(255,255,255,0.06)');
+  sh.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = sh;
   ctx.fillRect(x, y, w, h);
-  // micro scratches
-  ctx.strokeStyle = 'rgba(255,255,255,0.10)';
-  ctx.lineWidth = 0.6;
-  for (let i = 0; i < Math.round((w + h) / 40); i++) {
-    const sx = x + hash(x + i, y) * w;
-    const sy = y + hash(y + i, x) * h;
-    const a = hash(i, w) * Math.PI;
-    const l = 4 + hash(w, i) * 16;
-    ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(sx + Math.cos(a) * l, sy + Math.sin(a) * l);
-    ctx.stroke();
-  }
   ctx.restore();
-  // 1 px edge light
-  const el = ctx.createLinearGradient(0, y, 0, y + h);
-  el.addColorStop(0, opt.accent ? hexA(opt.accent, 0.9) : 'rgba(255,255,255,0.55)');
-  el.addColorStop(0.5, 'rgba(255,255,255,0.08)');
-  el.addColorStop(1, 'rgba(0,0,0,0.5)');
-  ctx.strokeStyle = el;
+  // hairline edge
+  ctx.strokeStyle = 'rgba(140,180,240,0.22)';
   ctx.lineWidth = 1;
-  rr(ctx, x + 0.5, y + 0.5, w - 1, h - 1, r);
+  angled(ctx, x + 0.5, y + 0.5, w - 1, h - 1, c);
   ctx.stroke();
-  // glass pane
-  const gx = x + b;
-  const gy = y + b;
-  const gw = w - b * 2;
-  const gh = h - b * 2;
-  glass(ctx, gx, gy, gw, gh, Math.max(2, r - b + 1), opt.glassAlpha ?? 0.86);
-  if (opt.screws !== false && w > 60 && h > 40) {
-    for (const [sx, sy] of [[x + b / 2 + 0.5, y + b / 2 + 0.5], [x + w - b / 2 - 0.5, y + b / 2 + 0.5], [x + b / 2 + 0.5, y + h - b / 2 - 0.5], [x + w - b / 2 - 0.5, y + h - b / 2 - 0.5]]) {
-      if (r > b * 1.5) continue;
-      screw(ctx, sx, sy, Math.min(2.4, b * 0.45));
-    }
-  }
-  return { x: gx, y: gy, w: gw, h: gh };
+  // corner brackets (top-right and bottom-left, where the plate is square)
+  const L = Math.min(14, w / 4, h / 3);
+  ctx.strokeStyle = hexA(acc, 0.85);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x + w - L, y + 1);
+  ctx.lineTo(x + w - 1, y + 1);
+  ctx.lineTo(x + w - 1, y + L);
+  ctx.moveTo(x + 1, y + h - L);
+  ctx.lineTo(x + 1, y + h - 1);
+  ctx.lineTo(x + L, y + h - 1);
+  ctx.stroke();
+  // accent tick on the cut corner
+  ctx.beginPath();
+  ctx.moveTo(x + 1, y + c + 4);
+  ctx.lineTo(x + c + 4, y + 1);
+  ctx.globalAlpha = 0.6;
+  ctx.stroke();
+  ctx.restore();
+  return { x: x + b, y: y + b, w: w - b * 2, h: h - b * 2 };
 }
 
 /** Dark refractive glass with a diagonal sheen and an inner top shadow. */
@@ -538,90 +480,77 @@ export function segBar(ctx: Ctx, x: number, y: number, w: number, h: number, n: 
  * VHS cassette chip for a loop: black shell, a cream paper label with a colored band,
  * a handwritten roman numeral and the kit name. Returns nothing; the caller owns hit rects.
  */
-export function cassette(ctx: Ctx, x: number, y: number, w: number, h: number, opt: { color: string; numeral: string; glyph: string; name: string; status: string; statusColor: string; present: boolean; hp: number; dim: boolean }): void {
+/**
+ * Roster card: dark glass plate with the operative's 3D bust portrait in a colored
+ * frame, loop numeral, kit name, status line and a health strip.
+ */
+export function cassette(ctx: Ctx, x: number, y: number, w: number, h: number, opt: { color: string; numeral: string; glyph: string; name: string; status: string; statusColor: string; present: boolean; hp: number; dim: boolean; portrait?: CanvasImageSource | null }): void {
   ctx.save();
   ctx.globalAlpha = opt.dim ? 0.55 : 1;
-  // shell
-  ctx.shadowColor = opt.present ? hexA(opt.color, 0.7) : 'rgba(0,0,0,0.6)';
-  ctx.shadowBlur = opt.present ? 16 : 10;
+  // plate
+  ctx.shadowColor = opt.present ? hexA(opt.color, 0.55) : 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = opt.present ? 18 : 10;
   ctx.shadowOffsetY = opt.present ? 0 : 3;
-  rr(ctx, x, y, w, h, 5);
-  const shell = ctx.createLinearGradient(0, y, 0, y + h);
-  shell.addColorStop(0, '#2a2d33');
-  shell.addColorStop(1, '#0d0e11');
-  ctx.fillStyle = shell;
+  rr(ctx, x, y, w, h, 6);
+  const bg = ctx.createLinearGradient(x, y, x + w, y + h);
+  bg.addColorStop(0, 'rgba(22,30,46,0.92)');
+  bg.addColorStop(1, 'rgba(7,10,18,0.92)');
+  ctx.fillStyle = bg;
   ctx.fill();
   ctx.shadowColor = 'transparent';
-  ctx.strokeStyle = opt.present ? opt.color : 'rgba(255,255,255,0.12)';
+  ctx.strokeStyle = opt.present ? opt.color : 'rgba(160,190,235,0.16)';
   ctx.lineWidth = opt.present ? 1.5 : 1;
   ctx.stroke();
-  // label
-  const lx = x + 5;
-  const ly = y + 4;
-  const lw = w - 10 - h * 0.9;
-  const lh = h - 8;
-  rr(ctx, lx, ly, lw, lh, 2.5);
-  const paper = ctx.createLinearGradient(0, ly, 0, ly + lh);
-  paper.addColorStop(0, '#f1ead6');
-  paper.addColorStop(1, '#d9cfb4');
-  ctx.fillStyle = paper;
-  ctx.fill();
+  // portrait frame
+  const ps = h - 6;
+  const px = x + 3;
+  const py = y + 3;
   ctx.save();
+  rr(ctx, px, py, ps, ps, 4);
   ctx.clip();
-  ctx.fillStyle = opt.color;
-  ctx.fillRect(lx, ly, 6, lh); // colored band
-  ctx.fillStyle = hexA(opt.color, 0.25);
-  ctx.fillRect(lx, ly + lh - 4, lw, 4);
-  // faint ruled lines
-  ctx.strokeStyle = 'rgba(80,90,120,0.18)';
-  ctx.lineWidth = 0.6;
-  for (let yy = ly + lh * 0.55; yy < ly + lh - 4; yy += 6) {
-    ctx.beginPath();
-    ctx.moveTo(lx + 8, yy);
-    ctx.lineTo(lx + lw, yy);
-    ctx.stroke();
+  const pg = ctx.createRadialGradient(px + ps / 2, py + ps * 0.4, 1, px + ps / 2, py + ps / 2, ps * 0.8);
+  pg.addColorStop(0, hexA(opt.color, 0.45));
+  pg.addColorStop(1, 'rgba(4,6,10,0.95)');
+  ctx.fillStyle = pg;
+  ctx.fillRect(px, py, ps, ps);
+  if (opt.portrait) {
+    if (opt.hp <= 0) ctx.filter = 'grayscale(1) brightness(0.6)';
+    ctx.drawImage(opt.portrait, px - ps * 0.08, py - ps * 0.02, ps * 1.16, ps * 1.16);
+    ctx.filter = 'none';
   }
+  ctx.fillStyle = hexA(opt.color, 0.9);
+  ctx.fillRect(px, py + ps - 2.5, ps, 2.5);
   ctx.restore();
-  // handwritten numeral
+  // numeral badge on the portrait
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.fillStyle = darken(opt.color);
-  ctx.font = `700 ${lh * 0.78}px ${FONT.hand}`;
-  ctx.fillText(opt.numeral, lx + 11, ly + lh * 0.5 + 1);
+  ctx.font = `700 ${Math.max(10, h * 0.3)}px ${FONT.ui}`;
   const nw = ctx.measureText(opt.numeral).width;
-  ctx.fillStyle = '#1a1c22';
-  ctx.font = `700 ${Math.max(10, lh * 0.36)}px ${FONT.ui}`;
-  ctx.fillText(`${opt.name.toUpperCase()} ${opt.glyph}`, lx + 18 + nw, ly + lh * 0.34);
+  rr(ctx, px + 2, py + 2, nw + 8, h * 0.34, 3);
+  ctx.fillStyle = 'rgba(0,0,0,0.65)';
+  ctx.fill();
+  ctx.fillStyle = opt.color;
+  ctx.fillText(opt.numeral, px + 6, py + 2 + h * 0.17 + 0.5);
+  // text
+  const tx = px + ps + 8;
+  ctx.fillStyle = '#e8eef9';
+  ctx.font = `700 ${Math.max(10, h * 0.33)}px ${FONT.ui}`;
+  ctx.fillText(`${opt.name.toUpperCase()}`, tx, y + h * 0.33);
+  ctx.fillStyle = opt.color;
+  ctx.fillText(opt.glyph, tx + ctx.measureText(opt.name.toUpperCase() + ' ').width, y + h * 0.33);
   ctx.fillStyle = opt.statusColor;
-  ctx.font = `700 ${Math.max(9, lh * 0.3)}px ${FONT.ui}`;
-  ctx.fillText(opt.status, lx + 18 + nw, ly + lh * 0.72);
-  // tape window with reels
-  const wx = x + w - h * 0.9 - 2;
-  rr(ctx, wx, y + 6, h * 0.9 - 4, h - 12, 3);
-  ctx.fillStyle = 'rgba(0,0,0,0.7)';
-  ctx.fill();
-  const rr2 = (h - 14) / 2 - 1;
-  ctx.fillStyle = opt.hp > 0 ? hexA(opt.color, 0.9) : '#555';
-  ctx.beginPath();
-  ctx.arc(wx + (h * 0.9 - 4) / 2, y + h / 2, Math.max(2, rr2 * 0.55), 0, Math.PI * 2);
-  ctx.fill();
-  // health strip under the window
+  ctx.font = `600 ${Math.max(9, h * 0.27)}px ${FONT.ui}`;
+  ctx.fillText(opt.status, tx, y + h * 0.64);
+  // health strip
+  const bw = x + w - 8 - tx;
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillRect(tx, y + h - 8, bw, 3);
   if (opt.hp > 0) {
-    ctx.fillStyle = 'rgba(0,0,0,0.6)';
-    ctx.fillRect(wx, y + h - 5, h * 0.9 - 4, 2.5);
-    ctx.fillStyle = opt.color;
-    ctx.fillRect(wx, y + h - 5, (h * 0.9 - 4) * opt.hp, 2.5);
+    ctx.fillStyle = opt.hp < 0.35 ? '#ff3b4e' : opt.color;
+    ctx.fillRect(tx, y + h - 8, bw * opt.hp, 3);
   }
   ctx.textBaseline = 'alphabetic';
   ctx.restore();
-}
-
-function darken(hex: string): string {
-  const n = parseInt(hex.slice(1), 16);
-  const r = Math.round(((n >> 16) & 255) * 0.55);
-  const g = Math.round(((n >> 8) & 255) * 0.55);
-  const b = Math.round((n & 255) * 0.55);
-  return `rgb(${r},${g},${b})`;
 }
 
 /** Small caps label used inside panels. */

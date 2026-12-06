@@ -16,6 +16,7 @@ import { clock, detectLang, getLang, money, setLang, t } from './i18n';
 import { Input } from './input';
 import { drawMiniMap } from './minimap';
 import { C, GLYPH, ROMAN, echoColor } from './palette';
+import { portrait } from './gfx/portrait';
 import { Renderer3D as Renderer } from './gfx/scene3d';
 import {
   ARMORY_COST, CRAFT, DISTRICT_UNLOCK, MODULE_COST, canAfford, craft, echoLabLoops, echoLabTicks, echoLabUndos, notorietyLevel, pocketSlots,
@@ -181,6 +182,7 @@ export class App {
     const s = this.session!;
     const w = s.world;
     const mouse = this.r.toWorld(this.input.mouseX, this.input.mouseY);
+    this.r.zoomTarget = s.automated ? 1.9 : 1;
     this.r.draw(w, this.paused ? 0 : dt, { aimX: mouse.x, aimY: mouse.y, lead: this.input.usingMouse && !s.automated, showCones: true, reduceMotion: profile.settings.reduceMotion, focus: s.automated ? this.directorFocus() : null });
     const note = s.spec.mode === 'demo' ? this.demoLoopNote : undefined;
     this.hud.draw(this.r, w, s.raid, this.input, this.paused ? 0 : dt, { showTouch: this.input.usingTouch && !s.automated, demoNote: note, prevEvents: s.prevEvents() });
@@ -259,6 +261,7 @@ export class App {
         this.r.resetCamera();
       }
     }
+    this.r.zoomTarget = 1.9;
     this.r.draw(s.world, dt, { aimX: 0, aimY: 0, lead: false, showCones: true, reduceMotion: profile.settings.reduceMotion, focus: null });
   }
 
@@ -653,12 +656,12 @@ export class App {
     return h('header', { class: 'bar' }, back ? this.btn('← ' + t('menu.back'), back, 'ghost back') : null, h('h2', null, title), this.wallet());
   }
 
-  private wallet(): HTMLElement {
+  private wallet(noto = true): HTMLElement {
     const lvl = notorietyLevel();
     return h('div', { class: 'wallet' },
       h('span', { class: 'money' }, money(profile.credits)),
       h('span', { class: 'parts' }, `⚙ ${profile.parts}`),
-      h('span', { class: 'noto' }, t('menu.notoriety', { n: lvl })));
+      noto ? h('span', { class: 'noto' }, t('menu.notoriety', { n: lvl })) : null);
   }
 
   showMenu(): void {
@@ -672,30 +675,46 @@ export class App {
       h('h1', null, 'GANG OF ', h('b', null, 'ME')),
       h('div', { class: 'logo-sub' }, h('span', { class: 'rew' }, '◀◀'), ' ', t('app.subtitle').toUpperCase()),
       h('p', { class: 'slogan' }, t('app.slogan')));
+    // the crew lineup: the four kits rendered from their 3D models
+    const crew = h('div', { class: 'crew' }, ...KITS.map((k, i) => {
+      const p = portrait(k);
+      return h('figure', { class: 'crew-member c' + i, style: { '--c': i === 3 ? C.present : echoColor(i) } as any },
+        p ? h('img', { src: p.fullUrl, alt: t('kit.' + k), draggable: 'false' }) : null,
+        h('figcaption', null, h('i', null, ROMAN[i]), t('kit.' + k)));
+    }));
     const daily = dailySeed();
+    let idx = 0;
+    const item = (key: string, onClick: () => void, extra = '', primary = false) => {
+      const n = String(++idx).padStart(2, '0');
+      const b = h('button', { class: 'mi' + (primary ? ' primary' : '') },
+        h('span', { class: 'mi-idx' }, n),
+        h('span', { class: 'mi-body' }, h('b', null, t(key), extra ? h('em', null, extra) : null), h('small', null, t(key + '.desc'))),
+        h('span', { class: 'mi-go' }, '›'));
+      b.addEventListener('click', () => { audio.init(); audio.sfx('ui'); onClick(); });
+      return b;
+    };
     const menu = h('nav', { class: 'menu' },
-      this.btn(t('menu.campaign'), () => { this.campaignMode = 'campaign'; this.showCampaign(); }, 'primary big'),
-      this.btn(t('menu.depth'), () => this.showDepthHub(), 'big'),
-      this.btn(`${t('menu.daily')}${profile.daily.date === String(daily) ? ' · ' + money(profile.daily.best) : ''}`, () => this.startDaily(false)),
-      this.btn(t('menu.weekly'), () => this.startDaily(true)),
-      h('div', { class: 'row' },
-        this.btn(t('menu.practice'), () => { this.campaignMode = 'practice'; this.showCampaign(); }),
-        this.btn(t('menu.ironman'), () => { this.campaignMode = 'ironman'; this.showCampaign(); })),
-      h('div', { class: 'row' },
-        this.btn(t('menu.base'), () => this.showBase()),
-        this.btn(t('menu.settings'), () => this.showSettings())),
-      h('div', { class: 'row' },
-        this.btn(t('menu.demo'), () => this.startDemo(), 'ghost'),
-        this.btn(t('menu.replay'), () => this.showReplay(), 'ghost'),
-        this.btn(t('menu.credits'), () => this.showCredits(), 'ghost')));
+      item('menu.campaign', () => { this.campaignMode = 'campaign'; this.showCampaign(); }, '', true),
+      item('menu.depth', () => this.showDepthHub()),
+      item('menu.daily', () => this.startDaily(false), profile.daily.date === String(daily) ? money(profile.daily.best) : ''),
+      item('menu.weekly', () => this.startDaily(true)),
+      item('menu.practice', () => { this.campaignMode = 'practice'; this.showCampaign(); }),
+      item('menu.ironman', () => { this.campaignMode = 'ironman'; this.showCampaign(); }),
+      h('div', { class: 'menu-foot' },
+        this.btn(t('menu.base'), () => this.showBase(), 'small'),
+        this.btn(t('menu.settings'), () => this.showSettings(), 'small'),
+        this.btn(t('menu.demo'), () => this.startDemo(), 'small'),
+        this.btn(t('menu.replay'), () => this.showReplay(), 'small'),
+        this.btn(t('menu.credits'), () => this.showCredits(), 'small')));
     const status = h('div', { class: 'status' },
-      this.wallet(),
-      h('div', { class: 'xpbar' }, h('i', { style: { width: `${Math.min(100, (xpNow / xpNeed) * 100)}%` } })),
+      h('div', { class: 'noto-badge' }, h('b', null, String(lvl)), h('small', null, t('menu.notoriety', { n: '' }).trim())),
+      h('div', { class: 'xp' }, h('div', { class: 'xpbar' }, h('i', { style: { width: `${Math.min(100, (xpNow / xpNeed) * 100)}%` } })), h('small', { class: 'muted' }, `${xpNow} / ${xpNeed} XP`)),
+      this.wallet(false),
       h('div', { class: 'langs' },
         this.btn('HU', () => { profile.settings.lang = 'hu'; setLang('hu'); save(); this.showMenu(); }, getLang() === 'hu' ? 'chip on' : 'chip'),
         this.btn('EN', () => { profile.settings.lang = 'en'; setLang('en'); save(); this.showMenu(); }, getLang() === 'en' ? 'chip on' : 'chip')),
-      h('small', { class: 'muted' }, t('menu.offline')));
-    this.show('menu', h('div', { class: 'menu-wrap' }, logo, menu, status));
+      h('small', { class: 'muted offline' }, t('menu.offline')));
+    this.show('menu', h('div', { class: 'menu-wrap' }, h('div', { class: 'hero' }, logo, crew), menu, status));
   }
 
   private showCampaign(): void {
@@ -756,20 +775,31 @@ export class App {
     for (const e of lv.enemies) counts[e.type] = (counts[e.type] ?? 0) + 1;
     if (lv.cameras.length) counts.camera = lv.cameras.length;
     if (lv.turrets.length) counts.turret = lv.turrets.length;
-    const intelList = h('ul', { class: 'intel' }, ...Object.entries(counts).map(([k, n]) => h('li', null, `${n} × ${t('enemy.' + k)}`)));
-    const facts = h('dl', { class: 'facts' },
-      h('dt', null, t('brief.par')), h('dd', null, money(lv.par)),
-      h('dt', null, t('brief.loops')), h('dd', null, String(spec.loops)),
-      h('dt', null, t('brief.loopLen')), h('dd', null, `${(spec.loopTicks / 60).toFixed(2).replace(/\.?0+$/, '')} s`),
-      h('dt', null, t('brief.loot')), h('dd', null, '≈ ' + money(total)));
+    const intelList = h('div', { class: 'intel' }, ...Object.entries(counts).map(([k, n]) => {
+      const p = k === 'camera' || k === 'turret' ? null : portrait(k as KitId);
+      return h('div', { class: 'intel-tile' + (p ? '' : ' device') },
+        p ? h('img', { src: p.bustUrl, alt: '' }) : h('span', { class: 'intel-glyph' }, k === 'camera' ? '◉' : '⊕'),
+        h('b', null, `${n}×`), h('small', null, t('enemy.' + k)));
+    }));
+    const fact = (k: string, v: string, cls = '') => h('div', { class: 'fact ' + cls }, h('small', null, t(k)), h('b', null, v));
+    const facts = h('div', { class: 'facts' },
+      fact('brief.par', money(lv.par), 'gold'),
+      fact('brief.loot', '≈ ' + money(total), 'gold'),
+      fact('brief.loops', String(spec.loops)),
+      fact('brief.loopLen', `${(spec.loopTicks / 60).toFixed(2).replace(/\.?0+$/, '')} s`));
     const mods = spec.modifiers.length ? h('div', { class: 'mods' }, h('h4', null, t('brief.mods')), ...spec.modifiers.map((m) => h('div', { class: 'mod' }, h('b', null, t('mod.' + m)), ' ', h('span', { class: 'muted' }, t('mod.' + m + '.desc'))))) : null;
     const loadout = this.loadoutPanel(lv, () => redraw(), !!fixedKit);
     const start = this.btn(t('brief.start'), () => this.beginSession(spec, { ...this.nextSetup }), 'primary big');
     this.show('brief',
       this.header(t('brief.title'), () => (spec.mode === 'depth' ? this.showDepthHub() : spec.mode === 'daily' || spec.mode === 'weekly' ? this.showMenu() : this.showCampaign())),
       h('div', { class: 'brief' },
-        h('div', { class: 'brief-map' }, h('h2', null, levelTitle(lv)), cv, h('p', null, t(lv.descKey)), h('p', { class: 'muted small' }, t('brief.infoHint'))),
-        h('div', { class: 'brief-side' }, h('h4', null, t('brief.intel')), intelList, facts, mods, loadout, h('p', { class: 'muted small' }, t('brief.risk')), start)));
+        h('div', { class: 'brief-map' },
+          h('div', { class: 'op-title' }, h('small', null, t('brief.map')), h('h2', null, levelTitle(lv))),
+          h('div', { class: 'minimap-frame' }, cv),
+          h('p', { class: 'brief-desc' }, t(lv.descKey)), h('p', { class: 'muted small' }, t('brief.infoHint'))),
+        h('div', { class: 'brief-side' },
+          h('div', { class: 'side-scroll' }, h('h4', null, t('brief.intel')), intelList, facts, mods, loadout, h('p', { class: 'muted small' }, t('brief.risk'))),
+          h('div', { class: 'side-cta' }, start))));
     requestAnimationFrame(redraw);
   }
 
@@ -779,13 +809,29 @@ export class App {
     const render = () => {
       clear(wrap);
       const s = this.nextSetup;
-      const kits = h('div', { class: 'chips kits' }, ...KITS.map((k) => {
+      const kits = h('div', { class: 'kits' }, ...KITS.map((k) => {
+        const p = portrait(k);
         const b = h('button', { class: 'kit' + (s.kit === k ? ' on' : ''), disabled: kitFixed && s.kit !== k, title: `${t('kit.' + k + '.weapon')} · ${t('kit.' + k + '.ability')}\n${t('kit.' + k + '.passive')}` },
+          h('span', { class: 'kit-img' }, p ? h('img', { src: p.fullUrl, alt: '', draggable: 'false' }) : null),
           h('b', null, t('kit.' + k)), h('small', null, t('kit.' + k + '.role')));
         b.addEventListener('click', () => { s.kit = k; audio.sfx('ui'); render(); onChange(); });
         return b;
       }));
-      const kitInfo = h('p', { class: 'muted small' }, `${t('kit.' + s.kit + '.weapon')} · F: ${t('kit.' + s.kit + '.ability')} — ${t('kit.' + s.kit + '.passive')}`);
+      // selected kit: weapon / ability / passive and stat bars from the balance table
+      const kb = (BAL.kits as Record<string, { hp: number; dmg: number; pellets: number; rate: number; range: number; interact: number }>)[s.kit];
+      const all = Object.values(BAL.kits as Record<string, { hp: number; dmg: number; pellets: number; rate: number; range: number; interact: number }>);
+      const dps = (x: typeof kb) => x.dmg * x.pellets * x.rate;
+      const stat = (key: string, v: number, max: number) => h('div', { class: 'stat' }, h('small', null, t(key)), h('div', { class: 'stat-bar' }, h('i', { style: { width: `${Math.round(Math.min(1, v / max) * 100)}%` } })));
+      const kitInfo = h('div', { class: 'kit-info' },
+        h('dl', null,
+          h('dt', null, t('brief.weapon')), h('dd', null, t('kit.' + s.kit + '.weapon')),
+          h('dt', null, t('brief.ability')), h('dd', null, t('kit.' + s.kit + '.ability')),
+          h('dt', null, t('brief.passive')), h('dd', null, t('kit.' + s.kit + '.passive'))),
+        h('div', { class: 'stats' },
+          stat('stat.armor', kb.hp, Math.max(...all.map((x) => x.hp))),
+          stat('stat.fire', dps(kb), Math.max(...all.map(dps))),
+          stat('stat.range', kb.range, Math.max(...all.map((x) => x.range))),
+          stat('stat.hands', 1 / kb.interact, Math.max(...all.map((x) => 1 / x.interact)))));
       const spawns = lv.spawns.length > 1 ? h('div', { class: 'chips' }, ...lv.spawns.map((sp, i) => {
         const b = h('button', { class: 'chip' + (s.spawn === i ? ' on' : '') }, t(sp.nameKey));
         b.addEventListener('click', () => { s.spawn = i; audio.sfx('ui'); render(); onChange(); });

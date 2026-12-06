@@ -62,7 +62,9 @@
 
 ## Screenshots
 
-Rainy neon-noir 3D, built entirely in code: wet asphalt with mirror-like puddles, sodium street lamps, corrugated containers, painted floor stencils, fixed light pools and rotating red beacons once the alarm goes off. Operatives are modeled per kit (helmet, plate carrier, pack, weapon) and animated procedurally; echoes render through a **hologram shader** (fresnel rim, scanlines, flicker, glitch when stuck). The UI is made of materials: a VHS tape-counter housing with rolling digits and spinning reels, cassette-label roster chips, brushed metal around blurred glass, rubber keycaps, a liquid-light Time Fracture ring, a CRT editing desk and a stamped case dossier.
+Rainy neon-noir 3D, built entirely in code: wet asphalt with mirror-like puddles, sodium street lamps, painted block walls with pipe runs, conduit, junction boxes, extinguishers and signage indoors, corrugated siding with downspouts, meters and AC units outside, concrete jersey barriers, steel-cornered crates, wrapped pallets and workbenches as cover, shipping containers with corner castings, locking bars and stencils, and rotating red beacons once the alarm goes off. Every soldier is a proportioned figure in a ripstop uniform with a plate carrier (magazine, admin and radio pouches), a FAST helmet with rails, headset and NVG mount (or a hood with night-vision tubes, a ballistic faceplate, a guard cap, a boonie hat with ghillie), gloves, knee pads and boots; both arms are solved with two-bone IK onto the grip and handguard, so every figure really holds its weapon. The weapons are modeled from real parts: a carbine with a red dot and M-LOK handguard, an integrally suppressed SMG, a pump breaching shotgun with a side saddle, a belt-fed LMG with a box magazine, a bolt-action rifle with a scope, the Tech's arc pistol and a stun baton. Figures stand in a combat stance and are animated procedurally; echoes render through a **hologram shader** (fresnel rim, scanlines, flicker, glitch when stuck). The UI is one tactical design system across menus and HUD: smoked-glass plates with angled corners, hairline edges and cyan corner brackets, Chakra Petch display type and mono figures. The soldier models double as **portraits**: they are rendered offscreen into the main-menu crew lineup, the kit cards (with weapon, ability, passive and stat bars), the enemy intel tiles of the briefing and the HUD roster cards. The VHS identity stays in the details: a rolling tape counter with spinning reels, a REC light, the Cutting Room timeline and a liquid-light Time Fracture ring.
+
+<p align="center"><img src="docs/cast.png" alt="The cast: Shade, Tech, Gunner and Breacher operatives (one echo as a hologram), then a guard, a ghillie sniper, a riot-shield officer, a rusher and a drone" width="900"><br><sub>The cast, rendered by the model lab (<code>?lab</code>): Shade, Tech, Gunner, Breacher (and an echo hologram) · guard, sniper, shield, rusher, drone.</sub></p>
 
 | Cutting Room | Briefing |
 |:--:|:--:|
@@ -144,9 +146,15 @@ src/
 ├─ game/                 browser client
 │  ├─ gfx/scene3d.ts     Three.js: perspective 58° top-down camera, level geometry from the grid, PBR + shadows, bloom,
 │  │                     AgX tone mapping, rain, alarm beacons, ray-cast vision cones, VFX, VHS rewind / fracture post shader
-│  ├─ gfx/models.ts      procedural operatives, enemies, drones, turrets, loot, helicopter; hologram shader; walk/aim/death animation
-│  ├─ gfx/textures.ts    procedural PBR maps: concrete, wet asphalt, tread plate, grating, corrugated steel, wood, decals
-│  ├─ gfx/ui2d.ts        material UI kit: brushed metal, glass, rubber keycaps, cassette labels, rolling counter, liquid ring
+│  ├─ gfx/soldier.ts     procedural soldiers: uniforms, plate carriers, helmets / hoods / faceplates, IK arms on the weapon
+│  ├─ gfx/weapons.ts     procedural firearms from real parts (carbine, SMG, shotgun, LMG, pistol, sniper rifle, baton)
+│  ├─ gfx/props.ts       wall fixtures, cover pieces (barriers, crates, pallets, workbenches), container hardware
+│  ├─ gfx/common.ts      shared materials, rounded / extruded geometry, two-bone IK, mesh merging, hologram shader
+│  ├─ gfx/lab.ts         model lab (`?lab`, `?lab=top`): a studio lineup of every character model
+│  ├─ gfx/models.ts      operative / enemy factories, drones, turrets, loot, helicopter; walk/stance/death animation
+│  ├─ gfx/textures.ts    procedural PBR maps: concrete, wet asphalt, block walls, siding, ripstop, painted metal, wood, decals
+│  ├─ gfx/ui2d.ts        canvas HUD kit: angled glass plates, keycaps, portrait roster cards, rolling counter, liquid ring
+│  ├─ gfx/portrait.ts    offscreen renders of the soldier models for menu, kit cards, intel and HUD
 │  ├─ hud.ts             VHS counter housing, mini-timeline, loot panel, cassette roster, pills, off-screen markers, ability dock
 │  ├─ audio.ts           Web Audio: adaptive 128 BPM music (a new layer per echo, alarm distortion, riser in the last 4 bars) and SFX
 │  ├─ input.ts           keyboard/mouse, gamepad, two-thumb touch, aim assist
@@ -156,7 +164,7 @@ src/
 
 - **Determinism:** integer math only, a fixed iteration order, and randomness from a hash of the world seed and entity/tick ids. The same input always produces the same timeline, so butterfly effects are physical, not random.
 - **Golden replay tests:** the hash sequences of the three reference solutions are committed (`tests/golden/golden.json`). If a balance change breaks the solvability of a level, CI fails.
-- **Size:** ~825 kB of JS (~230 kB gzipped) including Three.js; every texture, model and sound is generated at startup, fonts are self-hosted.
+- **Size:** ~890 kB of JS (~250 kB gzipped) including Three.js; every texture, model and sound is generated at startup, fonts are self-hosted.
 
 ## Development
 
@@ -174,7 +182,7 @@ npm run capture:gif    # docs/teaser.gif – the showcase stepped frame by frame
 npm run smoke          # end-to-end test with real keyboard input
 ```
 
-Helper scripts: `npx tsx scripts/sim.ts dokk7` (headless simulation), `scripts/events.ts` (timeline events), `scripts/gen.ts <seed> <depth>` (a procedural level as ASCII). Visual checks: `node scripts/look.mjs <loop> <tick> out.png [en|hu] [w] [h]` jumps the showcase to a moment and screenshots the 3D view; `scripts/probe.mjs` evaluates an expression in the running game.
+Helper scripts: `npx tsx scripts/sim.ts dokk7` (headless simulation), `scripts/events.ts` (timeline events), `scripts/gen.ts <seed> <depth>` (a procedural level as ASCII). Visual checks: `node scripts/look.mjs <loop> <tick> out.png [en|hu] [w] [h]` jumps the showcase to a moment and screenshots the 3D view; `scripts/probe.mjs` evaluates an expression in the running game; `?lab` opens the model lab. Automated runs (the showcase, the menu backdrop, the teaser) use a closer camera so the models read.
 
 ## Differences from the spec
 

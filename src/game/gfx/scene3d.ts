@@ -18,12 +18,12 @@ import type { World } from '../../core/world';
 import { C, GLYPH, ROMAN, echoColor, hexA, unitColor } from '../palette';
 import { profile } from '../save';
 import * as MD from './models';
+import { buildCover, buildWallDressing, containerDetail } from './props';
 import * as TX from './textures';
 
 const f = (v: number) => v / ONE;
 const RAD = (Math.PI * 2) / 4096;
 const WALL_H = 2.7;
-const LOW_H = 0.95;
 const CONT_H = 2.6;
 
 export interface Ghost {
@@ -196,6 +196,9 @@ export class Renderer3D {
   private camInit = false;
   private shake = new THREE.Vector3();
   private dist = 30;
+  /** View zoom: > 1 moves the camera closer (automated demo runs and the menu backdrop). */
+  zoom = 1;
+  zoomTarget = 1;
 
   // level
   private levelId = '';
@@ -292,8 +295,8 @@ export class Renderer3D {
   }
 
   private setupLights(): void {
-    this.scene.add(new THREE.HemisphereLight(0x3a5578, 0x07090f, 0.55));
-    this.moon = new THREE.DirectionalLight(0x9fb8ff, 0.55);
+    this.scene.add(new THREE.HemisphereLight(0x4a6890, 0x0a0d14, 0.9));
+    this.moon = new THREE.DirectionalLight(0x9fb8ff, 0.9);
     this.moon.position.set(-14, 30, -10);
     this.moon.castShadow = true;
     this.moon.shadow.mapSize.set(2048, 2048);
@@ -499,21 +502,7 @@ export class Renderer3D {
     }
 
     // --- low cover, containers
-    const lowG = new Geo();
-    const lowTop = new Geo();
-    for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) if (at(x, y) === T.LOW) this.boxTile(lowG, lowTop, x, y, LOW_H, (t) => t === T.LOW, 0.08);
-    if (lowG.idx.length) {
-      const side = new THREE.MeshStandardMaterial({ ...TX.concrete(), color: 0x9aa3b4 });
-      const top = new THREE.MeshStandardMaterial({ color: 0x3b4150, roughness: 0.5, metalness: 0.4 });
-      for (const [geo, mat] of [[lowG, side], [lowTop, top]] as const) {
-        const m = new THREE.Mesh(geo.build(), mat);
-        m.castShadow = m.receiveShadow = true;
-        L.add(m);
-      }
-      // hazard edge on top of the cover
-      const hz = TX.hazardStripes();
-      hz.repeat.set(1, 1);
-    }
+    L.add(buildCover(g));
     this.buildContainers(w, L);
 
     // --- gates and lasers
@@ -739,6 +728,27 @@ export class Renderer3D {
     if (!same(g.get(x + 1, y)) || inset) side.quad([x1, 0, y0], [x1, 0, y1], [x1, h, y1], [x1, h, y0], [1, 0, 0], [[y, 0], [y + 1, 0], [y + 1, v1], [y, v1]]);
   }
 
+  /** A full-height wall tile: faces toward outdoor tiles get the exterior siding. */
+  private wallTile(inner: Geo, outer: Geo, top: Geo, x: number, y: number): void {
+    const g = this.worldRef!.grid;
+    const h = WALL_H;
+    const solid = (t: number) => t === T.WALL || t === T.WEAK;
+    const out = (t: number) => t === T.OUT || t === T.PAD || t === T.WATER || t === T.CONT;
+    const x0 = x, x1 = x + 1, y0 = y, y1 = y + 1;
+    top.quad([x0, h, y0], [x0, h, y1], [x1, h, y1], [x1, h, y0], [0, 1, 0], [[x0 / 4, y0 / 4], [x0 / 4, y1 / 4], [x1 / 4, y1 / 4], [x1 / 4, y0 / 4]]);
+    const faces: [number, number, number[], number[], number[], number[], number[], number][] = [
+      [0, -1, [x0, 0, y0], [x1, 0, y0], [x1, h, y0], [x0, h, y0], [0, 0, -1], x],
+      [0, 1, [x0, 0, y1], [x1, 0, y1], [x1, h, y1], [x0, h, y1], [0, 0, 1], x],
+      [-1, 0, [x0, 0, y0], [x0, 0, y1], [x0, h, y1], [x0, h, y0], [-1, 0, 0], y],
+      [1, 0, [x1, 0, y0], [x1, 0, y1], [x1, h, y1], [x1, h, y0], [1, 0, 0], y],
+    ];
+    for (const [dx, dy, a, b, c, d, n, u] of faces) {
+      const nt = g.get(x + dx, y + dy);
+      if (solid(nt)) continue;
+      (out(nt) ? outer : inner).quad(a, b, c, d, n, [[u, 0], [u + 1, 0], [u + 1, 1], [u, 1]]);
+    }
+  }
+
   private buildContainers(w: World, L: THREE.Group): void {
     const g = w.grid;
     const seen = new Uint8Array(g.w * g.h);
@@ -782,6 +792,7 @@ export class Renderer3D {
           m.position.set(cx, CONT_H / 2, cz);
           m.castShadow = m.receiveShadow = true;
           L.add(m);
+          containerDetail(L, cx, cz, along === 'x' ? sw - 0.06 : sh - 0.06, along === 'x' ? sh - 0.06 : sw - 0.06, CONT_H, along === 'x', hash2(x0 + k, y0 * 3 + k), m.material as THREE.Material);
           // roof rim
           const rim = new THREE.Mesh(new THREE.BoxGeometry(sw - 0.02, 0.06, sh - 0.02), MD.MATERIALS.darkSteel);
           rim.position.set(cx, CONT_H, cz);
@@ -800,6 +811,7 @@ export class Renderer3D {
     const g = w.grid;
     const at = (x: number, y: number) => g.get(x, y);
     const wallS = new Geo();
+    const wallO = new Geo();
     const wallT = new Geo();
     const weakS = new Geo();
     const weakT = new Geo();
@@ -807,21 +819,23 @@ export class Renderer3D {
     for (let y = 0; y < g.h; y++) {
       for (let x = 0; x < g.w; x++) {
         const t = at(x, y);
-        if (t === T.WALL) this.boxTile(wallS, wallT, x, y, WALL_H, solid);
+        if (t === T.WALL) this.wallTile(wallS, wallO, wallT, x, y);
         else if (t === T.WEAK) this.boxTile(weakS, weakT, x, y, WALL_H, solid);
       }
     }
-    const wallTex = TX.wallPaint();
-    const sideM = new THREE.MeshStandardMaterial({ ...wallTex, color: 0x8a94a8, roughness: 1 });
-    const topM = new THREE.MeshStandardMaterial({ color: 0x59647a, roughness: 0.55, metalness: 0.35, emissive: 0x0c1420 });
+    const sideM = new THREE.MeshStandardMaterial({ ...TX.interiorWall(), color: 0xffffff, roughness: 1 });
+    const outM = new THREE.MeshStandardMaterial({ ...TX.exteriorWall(), color: 0xffffff, roughness: 1, metalness: 0.35 });
+    const topC = TX.concrete();
+    const topM = new THREE.MeshStandardMaterial({ ...topC, color: 0x98a0ae, roughness: 1, metalness: 0.05, emissive: 0x0c1220 });
     const weakM = new THREE.MeshStandardMaterial({ ...TX.weakWall(), roughness: 1 });
-    for (const [geo, mat] of [[wallS, sideM], [wallT, topM], [weakS, weakM], [weakT, topM]] as const) {
+    for (const [geo, mat] of [[wallS, sideM], [wallO, outM], [wallT, topM], [weakS, weakM], [weakT, topM]] as const) {
       if (!geo.idx.length) continue;
       const m = new THREE.Mesh(geo.build(), mat);
       m.castShadow = m.receiveShadow = true;
       this.dynGroup.add(m);
     }
-    // neon trim along the wall tops: a thin cyan line on exposed edges
+    // pipes, fixtures and signage along the wall faces
+    this.dynGroup.add(buildWallDressing(g));
     // glass panes and shards, rubble
     const glassM = new THREE.MeshStandardMaterial({ color: 0x9cc8f0, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.22, envMapIntensity: 2.5, depthWrite: false });
     const frameM = MD.MATERIALS.darkSteel;
@@ -996,6 +1010,7 @@ export class Renderer3D {
       this.camX = tx;
       this.camY = ty;
       this.camInit = true;
+      this.zoom = this.zoomTarget;
       for (let i = 0; i < this.rainPos.length / 6; i++) this.resetDrop(i, true);
     } else {
       const k = 1 - Math.exp(-dt / 0.25);
@@ -1011,7 +1026,9 @@ export class Renderer3D {
       this.shakeAmp = 0;
     }
     const tilt = 58 * (Math.PI / 180);
-    this.camera.position.set(this.camX + this.shake.x, Math.sin(tilt) * this.dist, this.camY + Math.cos(tilt) * this.dist + this.shake.z);
+    this.zoom += (this.zoomTarget - this.zoom) * (1 - Math.exp(-dt / 0.6));
+    const dist = this.dist / this.zoom;
+    this.camera.position.set(this.camX + this.shake.x, Math.sin(tilt) * dist, this.camY + Math.cos(tilt) * dist + this.shake.z);
     this.camera.lookAt(this.camX + this.shake.x, 0, this.camY + this.shake.z);
     this.camera.updateMatrixWorld();
     const a = this.project(this.camX, this.camY, 0);
@@ -1073,9 +1090,9 @@ export class Renderer3D {
       const l = this.unitPool[k];
       if (!l) break;
       if (!u.alive || u.extracted) continue;
-      l.position.set(f(u.x), 1.3, f(u.y));
+      l.position.set(f(u.x), 2.6, f(u.y) + 0.9); // above and in front (toward the camera)
       l.color.set(unitColor(u.loop, u.id === w.presentId));
-      l.intensity = u.id === w.presentId ? 14 : 7;
+      l.intensity = u.id === w.presentId ? 10 : 5;
       k++;
     }
     for (; k < this.unitPool.length; k++) this.unitPool[k].intensity = 0;

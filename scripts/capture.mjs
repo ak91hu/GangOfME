@@ -131,7 +131,7 @@ if (MODE === 'shots') {
 if (MODE === 'gif') {
   const W = 1280;
   const H = 720;
-  const DSF = 0.4; // 512 × 288 output
+  const DSF = 0.5; // 640 × 360 output (the demo camera is zoomed in so soldiers read)
   const FPS = 10;
   await open(W, H, DSF, process.argv[3] ?? 'en');
   await page.evaluate(() => {
@@ -152,11 +152,11 @@ if (MODE === 'gif') {
     await frame(1 / FPS);
     await grab();
   }
-  // the final loop at 3× speed
+  // the final loop at 4× speed
   for (let i = 0; i < 2000; i++) {
     const s = await state();
     if (s.screen !== 'play') break;
-    await frame(3 / FPS);
+    await frame(4 / FPS);
     await grab();
   }
   // results screen (DOM): stamp + count-up

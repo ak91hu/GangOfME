@@ -7,6 +7,8 @@ const page = await browser.newPage();
 page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.log('console.error:', m.text()); });
 await page.setViewport({ width: Number(w), height: Number(h) });
+page.setDefaultNavigationTimeout(180000);
+page.setDefaultTimeout(600000);
 await page.goto('http://localhost:4173/', { waitUntil: 'networkidle0' });
 await page.evaluate((l) => { localStorage.clear(); localStorage.setItem('gangofme.profile.v1', JSON.stringify({ v: 1, settings: { lang: l } })); }, lang);
 await page.goto('http://localhost:4173/?capture', { waitUntil: 'networkidle0' });

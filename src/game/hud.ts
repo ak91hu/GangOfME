@@ -3,6 +3,7 @@
 // (top center), a glass loot / status panel (top left), cassette-label roster chips
 // (top right), event pills, world-anchored prompts and warnings, off-screen distance
 // markers, an ability dock with rubber keycaps and the liquid Time Fracture ring.
+import { portrait } from './gfx/portrait';
 import BAL from '../core/balance.json';
 import { ONE } from '../core/fixed';
 import type { Raid } from '../core/raid';
@@ -364,11 +365,11 @@ export class Hud {
     }
   }
 
-  // --- top right: cassette roster chips --------------------------------------------------------
+  // --- top right: roster cards with portraits --------------------------------------------------------
   private drawRoster(r: Renderer, w: World, input: Input, pad: number, compact: boolean, touch: boolean): void {
     const ctx = r.ctx;
-    const cw = compact ? 150 : 206;
-    const ch = compact ? 34 : 44;
+    const cw = compact ? 160 : 214;
+    const ch = compact ? 38 : 50;
     const x = this.W - pad - cw;
     let y = touch ? 66 / this.ui : pad;
     if (compact && !touch) y = 64 + pad + 8;
@@ -378,7 +379,7 @@ export class Hud {
       const isP = u.id === w.presentId;
       const col = unitColor(u.loop, isP);
       const st = u.extracted ? 'extracted' : !u.alive ? 'dead' : isP ? 'present' : u.kind === 'sentinel' ? 'sentinel' : u.stuck ? 'stuck' : 'playing';
-      const stCol = st === 'dead' ? '#b0202e' : st === 'extracted' ? '#1d8a4a' : st === 'present' ? '#0a7f94' : '#4a4f5c';
+      const stCol = st === 'dead' ? '#ff5a6a' : st === 'extracted' ? '#3dff8a' : st === 'present' ? '#2ee6ff' : '#9fb0cc';
       const icon = st === 'dead' ? '✕' : st === 'extracted' ? '✓' : st === 'present' ? '●' : '▶';
       cassette(ctx, x, y, cw, ch, {
         color: col,
@@ -390,6 +391,7 @@ export class Hud {
         present: isP,
         hp: u.alive && !u.extracted ? Math.max(0, u.hp / u.maxHp) : 0,
         dim: !u.alive || u.extracted,
+        portrait: portrait(u.kit)?.bust,
       });
       if (!isP && u.alive && !u.extracted && jumpable) input.chipRects.push({ x: x * this.ui, y: y * this.ui, w: cw * this.ui, h: ch * this.ui, loop: u.loop });
       y += ch + 6;
