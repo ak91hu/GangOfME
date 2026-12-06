@@ -648,3 +648,85 @@ export function signPlate(text: string, bg: string, fg = '#f2f2f2', w = 256, h =
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+
+/** Camouflage palettes (base color first). */
+export const CAMO: Record<string, string[]> = {
+  olive: ['#5f6843', '#4a5233', '#717050', '#383d29'], // olive drab woodland
+  mtp: ['#988d68', '#5f6c3c', '#7f8a55', '#735a3a', '#bdb38c', '#3f3223'], // multi-terrain: tan, greens, browns, cream, dark branches
+  urban: ['#4b5059', '#3c4048', '#5d626b', '#2b2e34'],
+  woodland: ['#5b5a3d', '#3e4a2c', '#6b5737', '#26281e'],
+  forest: ['#56603e', '#3a4429', '#6e7650', '#7b7356', '#22271a'], // green woodland
+};
+
+const camoCache = new Map<string, THREE.Texture>();
+/** Tileable camouflage albedo: layered soft blobs over the base color. */
+export function camo(name: string): THREE.Texture {
+  const hit = camoCache.get(name);
+  if (hit) return hit;
+  const cols = CAMO[name] ?? CAMO.olive;
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  g.fillStyle = cols[0];
+  g.fillRect(0, 0, S, S);
+  const r = new Rng(9001 + name.length * 31 + name.charCodeAt(0));
+  for (let layer = 1; layer < cols.length; layer++) {
+    g.fillStyle = cols[layer];
+    const last = layer === cols.length - 1;
+    const n = last ? 16 : 20;
+    for (let i = 0; i < n; i++) {
+      const x = r.next() * S;
+      const y = r.next() * S;
+      const rad = r.range(8, last ? 14 : 26);
+      // each blob is a cluster of overlapping ellipses, drawn wrapped so the map tiles
+      for (let k = 0; k < 4; k++) {
+        const ox = x + r.range(-rad, rad);
+        const oy = y + r.range(-rad * 0.6, rad * 0.6);
+        const rx = rad * r.range(0.5, 1);
+        const ry = rad * r.range(0.3, 0.7);
+        const rot = r.range(0, Math.PI);
+        for (const dx of [-S, 0, S]) {
+          for (const dy of [-S, 0, S]) {
+            g.beginPath();
+            g.ellipse(ox + dx, oy + dy, rx, ry, rot, 0, Math.PI * 2);
+            g.fill();
+          }
+        }
+      }
+    }
+  }
+  if (name === 'mtp') {
+    // multi-terrain patterns carry thin dark "branches" over the soft blobs
+    g.strokeStyle = cols[cols.length - 1];
+    g.lineCap = 'round';
+    for (let i = 0; i < 26; i++) {
+      const x = r.next() * S;
+      const y = r.next() * S;
+      const a = r.range(0, Math.PI * 2);
+      g.lineWidth = r.range(1.5, 3.5);
+      for (const dx of [-S, 0, S]) {
+        for (const dy of [-S, 0, S]) {
+          let px = x + dx;
+          let py = y + dy;
+          let pa = a;
+          g.beginPath();
+          g.moveTo(px, py);
+          for (let k = 0; k < 4; k++) {
+            pa += Math.sin(i * 7.3 + k * 2.1) * 0.9;
+            px += Math.cos(pa) * 9;
+            py += Math.sin(pa) * 5;
+            g.lineTo(px, py);
+          }
+          g.stroke();
+        }
+      }
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  camoCache.set(name, t);
+  return t;
+}

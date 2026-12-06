@@ -45,6 +45,24 @@ export function cloth(color: number, rim = 0x5f7fb0): THREE.MeshStandardMaterial
   return m;
 }
 
+/** Camouflage uniform fabric: the pattern as albedo over the ripstop weave. */
+export function camoCloth(name: string, rim = 0x5f7fb0): THREE.MeshStandardMaterial {
+  const key = 'camo:' + name + ':' + rim;
+  let m = clothCache.get(key);
+  if (!m) {
+    const f = TX.fabric();
+    const rep = (t: THREE.Texture, n: number) => {
+      const c = t.clone();
+      c.repeat.set(n, n);
+      c.needsUpdate = true;
+      return c;
+    };
+    m = addRim(new THREE.MeshStandardMaterial({ color: 0xffffff, map: rep(TX.camo(name), 2.2), roughnessMap: rep(f.roughnessMap, 10), normalMap: rep(f.normalMap, 10), normalScale: new THREE.Vector2(0.2, 0.2), roughness: 0.9 }), rim, 2.6);
+    clothCache.set(key, m);
+  }
+  return m;
+}
+
 const gearCache = new Map<string, THREE.MeshStandardMaterial>();
 /** Hard gear (plates, helmets, pouches' stiff parts): painted / coated surfaces. */
 export function gear(color: number, rough = 0.6, metal = 0.1, rim = 0x5f7fb0): THREE.MeshStandardMaterial {
@@ -67,7 +85,7 @@ export const M = {
   boot: addRim(new THREE.MeshStandardMaterial({ color: 0x1c1813, roughness: 0.6 }), 0x5f7fb0, 3),
   sole: new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.9 }),
   glove: addRim(new THREE.MeshStandardMaterial({ color: 0x202226, roughness: 0.75 }), 0x5f7fb0, 3),
-  skin: addRim(new THREE.MeshStandardMaterial({ color: 0xc08e70, roughness: 0.55 }), 0x5f7fb0, 3),
+  skin: addRim(new THREE.MeshStandardMaterial({ color: 0xa8745a, roughness: 0.6 }), 0x5f7fb0, 3),
   webbing: cloth(0x2d2a22),
   steel: new THREE.MeshStandardMaterial({ color: 0x5a6270, roughness: 0.35, metalness: 0.9 }),
   darkSteel: new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.4, metalness: 0.85 }),
