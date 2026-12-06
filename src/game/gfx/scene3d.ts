@@ -18,6 +18,7 @@ import type { World } from '../../core/world';
 import { C, GLYPH, ROMAN, echoColor, hexA, unitColor } from '../palette';
 import { profile } from '../save';
 import * as MD from './models';
+import { ContourPass } from './outline';
 import { buildCover, buildWallDressing, containerDetail } from './props';
 import * as TX from './textures';
 
@@ -143,7 +144,7 @@ const PostShader = {
         uv.y = fract(uv.y + uTime * 0.6 * uRewind);
       }
       vec2 c = uv - 0.5;
-      float ca = 0.0015 + uRewind * 0.012 + uFracture * 0.004;
+      float ca = uRewind * 0.012 + uFracture * 0.004;
       vec3 col;
       col.r = texture2D(tDiffuse, uv + c * ca).r;
       col.g = texture2D(tDiffuse, uv).g;
@@ -160,7 +161,7 @@ const PostShader = {
         col += bar * 0.15 * uRewind;
       }
       float d = length(c);
-      col *= 1.0 - smoothstep(0.45, 0.95, d) * 0.65; // vignette
+      col *= 1.0 - smoothstep(0.55, 1.0, d) * 0.3; // light vignette
       col += vec3(1.0, 0.1, 0.15) * smoothstep(0.35, 0.8, d) * uAlarm;
       col += vec3(1.0, 0.0, 0.05) * smoothstep(0.3, 0.75, d) * uHurt;
       col += (rnd(uv * vec2(1931.0, 1171.0) + fract(uTime)) - 0.5) * uGrain; // film grain
@@ -168,6 +169,8 @@ const PostShader = {
       gl_FragColor = vec4(col, 1.0);
     }`,
 };
+
+const TMP_COL = new THREE.Color();
 
 export class Renderer3D {
   readonly canvas: HTMLCanvasElement;
@@ -254,18 +257,21 @@ export class Renderer3D {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.gl.toneMapping = THREE.AgXToneMapping;
-    this.gl.toneMappingExposure = 1.15;
+    this.gl.toneMapping = THREE.ACESFilmicToneMapping; // punchier contrast and saturation than AgX
+    this.gl.toneMappingExposure = 1.05;
     this.gl.outputColorSpace = THREE.SRGBColorSpace;
     this.scene.background = new THREE.Color(0x04070d);
-    this.scene.fog = new THREE.FogExp2(0x070b14, 0.016);
     this.setupEnvironment();
     this.setupLights();
     this.setupAtmosphere();
     this.scene.add(this.levelGroup, this.dynGroup, this.entGroup);
-    this.composer = new EffectComposer(this.gl);
+    // composer targets carry a depth texture (for the contour pass) and 4× MSAA
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    rt.depthTexture = new THREE.DepthTexture(1, 1);
+    this.composer = new EffectComposer(this.gl, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.75, 0.55, 0.82);
+    this.composer.addPass(new ContourPass(this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.35, 0.9);
     this.composer.addPass(this.bloom);
     this.post = new ShaderPass(PostShader);
     this.composer.addPass(this.post);
@@ -290,14 +296,14 @@ export class Renderer3D {
     add(0xffb020, -5, 3, 8, 3, 1, 1.6);
     const pm = new THREE.PMREMGenerator(this.gl);
     this.scene.environment = pm.fromScene(env, 0.04).texture;
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.4;
     pm.dispose();
   }
 
   private setupLights(): void {
-    this.scene.add(new THREE.HemisphereLight(0x4a6890, 0x0a0d14, 0.9));
-    this.moon = new THREE.DirectionalLight(0x9fb8ff, 0.9);
-    this.moon.position.set(-14, 30, -10);
+    this.scene.add(new THREE.HemisphereLight(0x8094b8, 0x2a2620, 0.85));
+    this.moon = new THREE.DirectionalLight(0xf2f0ff, 2.4);
+    this.moon.position.set(-16, 24, 12);
     this.moon.castShadow = true;
     this.moon.shadow.mapSize.set(2048, 2048);
     const sc = this.moon.shadow.camera;
@@ -338,12 +344,12 @@ export class Renderer3D {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.rainPos, 3));
     for (let i = 0; i < N; i++) this.resetDrop(i, true);
-    this.rain = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x9fb4d8, transparent: true, opacity: 0.2, depthWrite: false }));
+    this.rain = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x9fb4d8, transparent: true, opacity: 0.09, depthWrite: false }));
     this.rain.frustumCulled = false;
     this.scene.add(this.rain);
     const ringG = new THREE.RingGeometry(0.06, 0.09, 16);
     ringG.rotateX(-Math.PI / 2);
-    this.splashes = new THREE.InstancedMesh(ringG, new THREE.MeshBasicMaterial({ color: 0xb8c8e8, transparent: true, opacity: 0.16, depthWrite: false }), 80);
+    this.splashes = new THREE.InstancedMesh(ringG, new THREE.MeshBasicMaterial({ color: 0xb8c8e8, transparent: true, opacity: 0.1, depthWrite: false }), 80);
     this.splashes.frustumCulled = false;
     this.scene.add(this.splashes);
   }
@@ -376,10 +382,10 @@ export class Renderer3D {
     this.overlay.style.width = this.W + 'px';
     this.overlay.style.height = this.H + 'px';
     this.camera.aspect = this.W / this.H;
-    // keep roughly a 28 × 16 m view: widen the distance on tall screens
+    // keep roughly a 24 × 13.5 m view: widen the distance on tall screens
     const vfov = this.camera.fov * (Math.PI / 180);
-    const wantW = 28;
-    const wantH = 16;
+    const wantW = 24;
+    const wantH = 13.5;
     const hFov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect);
     const dH = wantH / (2 * Math.tan(vfov / 2)) * Math.sin(58 * Math.PI / 180);
     const dW = wantW / (2 * Math.tan(hFov / 2));
@@ -980,14 +986,13 @@ export class Renderer3D {
   // --- per-frame sync -------------------------------------------------------------------------------
   draw(w: World, dt: number, opt: { aimX: number; aimY: number; lead: boolean; prevEvents?: SimEvent[]; showCones: boolean; reduceMotion: boolean; focus?: { x: number; y: number } | null }): void {
     this.time += dt;
-    if (this.levelId !== w.level.id) {
-      this.worldRef = w;
-      this.buildLevel(w);
-    }
-    if (this.worldRef !== w) {
-      this.worldRef = w;
-      this.buildEntities(w);
-    }
+    // a new world (new loop, new level, or the menu backdrop) always gets fresh entity views:
+    // reusing views across worlds would map a new unit onto a stale figure (e.g. one left in
+    // its death pose)
+    const newWorld = this.worldRef !== w;
+    if (newWorld) this.worldRef = w;
+    if (this.levelId !== w.level.id) this.buildLevel(w);
+    if (newWorld) this.buildEntities(w);
     let sig = '';
     for (let i = 0; i < w.grid.t.length; i++) {
       const v = w.grid.t[i];
@@ -1035,7 +1040,7 @@ export class Renderer3D {
     const b = this.project(this.camX + 1, this.camY, 0);
     this.scale = Math.max(8, b.x - a.x);
     // shadow camera follows the view
-    this.moon.position.set(this.camX - 14, 30, this.camY - 10);
+    this.moon.position.set(this.camX - 16, 24, this.camY + 12); // key light from the front-left: lit, camera-facing sides
     this.moon.target.position.set(this.camX, 0, this.camY);
     this.moon.target.updateMatrixWorld();
 
@@ -1058,7 +1063,7 @@ export class Renderer3D {
     pu.uAlarm.value = w.alarmTick >= 0 ? (0.035 + 0.03 * Math.sin(this.time * 6)) * (profile.settings.reduceFlash ? 0.4 : 1) : 0;
     pu.uHurt.value = this.hurt;
     this.hurt = Math.max(0, this.hurt - dt * 2);
-    pu.uGrain.value = this.noRainNoise ? 0.0 : 0.022;
+    pu.uGrain.value = 0.0; // no film grain: keep the image clean
     this.composer.render(dt);
 
     // 2D overlay: markers, numbers, ghosts
@@ -1091,8 +1096,9 @@ export class Renderer3D {
       if (!l) break;
       if (!u.alive || u.extracted) continue;
       l.position.set(f(u.x), 2.6, f(u.y) + 0.9); // above and in front (toward the camera)
-      l.color.set(unitColor(u.loop, u.id === w.presentId));
-      l.intensity = u.id === w.presentId ? 10 : 5;
+      // near-white fill so the uniform reads in its true colours; only a hint of the unit's tint
+      l.color.set(0xfff6ea).lerp(TMP_COL.set(unitColor(u.loop, u.id === w.presentId)), 0.18);
+      l.intensity = u.id === w.presentId ? 2.5 : 1.5;
       k++;
     }
     for (; k < this.unitPool.length; k++) this.unitPool[k].intensity = 0;
@@ -1186,6 +1192,10 @@ export class Renderer3D {
       if (!u.alive && v.wasAlive) {
         v.fig.dead = 0;
         v.wasAlive = false;
+      } else if (u.alive && !v.wasAlive) {
+        // revived (a loop restart reusing the world): stand the figure back up
+        MD.reviveFigure(v.fig);
+        v.wasAlive = true;
       }
       if (u.extracted) {
         v.fade = Math.max(0, v.fade - dt * 2);

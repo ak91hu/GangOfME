@@ -8,8 +8,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import * as TX from './textures';
 
 /**
- * Fresnel rim light (spec: "rim light lifts units from the background"): adds a cool
- * edge glow to figure materials so silhouettes read on dark wet ground.
+ * Subtle fresnel rim light. Kept weak on purpose: from the high top-down camera most
+ * of a standing figure faces sideways, so a strong rim would wash the whole body out;
+ * silhouettes come from the contour pass instead.
  */
 export function addRim<T extends THREE.MeshStandardMaterial>(mat: T, color = 0x6f8fc0, power = 2.4): T {
   const rim = new THREE.Color(color);
@@ -17,7 +18,7 @@ export function addRim<T extends THREE.MeshStandardMaterial>(mat: T, color = 0x6
     sh.uniforms.uRim = { value: rim };
     sh.fragmentShader = 'uniform vec3 uRim;\n' + sh.fragmentShader.replace(
       '#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\n  totalEmissiveRadiance += uRim * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), ' + power.toFixed(1) + ');',
+      '#include <emissivemap_fragment>\n  totalEmissiveRadiance += uRim * 0.12 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), ' + (power + 2).toFixed(1) + ');',
     );
   };
   mat.customProgramCacheKey = () => 'rim' + rim.getHexString() + power;
@@ -38,7 +39,7 @@ export function cloth(color: number, rim = 0x5f7fb0): THREE.MeshStandardMaterial
       c.needsUpdate = true;
       return c;
     };
-    m = addRim(new THREE.MeshStandardMaterial({ color, roughnessMap: rep(f.roughnessMap), normalMap: rep(f.normalMap), normalScale: new THREE.Vector2(0.35, 0.35), roughness: 0.95 }), rim, 2.6);
+    m = addRim(new THREE.MeshStandardMaterial({ color, roughnessMap: rep(f.roughnessMap), normalMap: rep(f.normalMap), normalScale: new THREE.Vector2(0.2, 0.2), roughness: 0.9 }), rim, 2.6);
     clothCache.set(key, m);
   }
   return m;
@@ -51,7 +52,7 @@ export function gear(color: number, rough = 0.6, metal = 0.1, rim = 0x5f7fb0): T
   let m = gearCache.get(key);
   if (!m) {
     const p = TX.paintedMetal();
-    m = addRim(new THREE.MeshStandardMaterial({ color, roughnessMap: p.roughnessMap, normalMap: p.normalMap, normalScale: new THREE.Vector2(0.3, 0.3), roughness: rough * 1.5, metalness: metal }), rim, 2.6);
+    m = addRim(new THREE.MeshStandardMaterial({ color, roughnessMap: p.roughnessMap, normalMap: p.normalMap, normalScale: new THREE.Vector2(0.15, 0.15), roughness: rough, metalness: metal }), rim, 2.6);
     gearCache.set(key, m);
   }
   return m;
@@ -66,7 +67,7 @@ export const M = {
   boot: addRim(new THREE.MeshStandardMaterial({ color: 0x1c1813, roughness: 0.6 }), 0x5f7fb0, 3),
   sole: new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.9 }),
   glove: addRim(new THREE.MeshStandardMaterial({ color: 0x202226, roughness: 0.75 }), 0x5f7fb0, 3),
-  skin: new THREE.MeshStandardMaterial({ color: 0x8a6a55, roughness: 0.6 }),
+  skin: addRim(new THREE.MeshStandardMaterial({ color: 0xc08e70, roughness: 0.55 }), 0x5f7fb0, 3),
   webbing: cloth(0x2d2a22),
   steel: new THREE.MeshStandardMaterial({ color: 0x5a6270, roughness: 0.35, metalness: 0.9 }),
   darkSteel: new THREE.MeshStandardMaterial({ color: 0x23272e, roughness: 0.4, metalness: 0.85 }),

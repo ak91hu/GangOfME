@@ -71,6 +71,14 @@ export function setHologram(f: Figure, color: THREE.ColorRepresentation | null):
  * Animate a figure. speed in m/s, aimAngle in radians (world), t = clock time.
  * Facing: the body's local +X points along the aim direction.
  */
+/** Reset a figure from its death pose to standing. */
+export function reviveFigure(f: Figure): void {
+  f.dead = -1;
+  f.flinch = 0;
+  f.body.rotation.set(0, 0, 0);
+  f.body.position.set(0, 0, 0);
+}
+
 export function animateFigure(f: Figure, dt: number, speed: number, moveAngle: number, aimAngle: number, t: number, opts: { dodge?: boolean; stuck?: boolean } = {}): void {
   if (f.dead >= 0) {
     f.dead += dt;

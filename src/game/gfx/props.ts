@@ -1,6 +1,6 @@
 // Environment dressing built from the level grid: wall fixtures (pipe runs, conduit,
-// junction boxes, extinguishers, vents, signs; downspouts, meters, AC units and
-// floodlights outside), real cover pieces for LOW tiles (concrete jersey barriers,
+// junction boxes, extinguishers, vents, signs; downspouts, meters and floodlights
+// outside; all shallow enough that units never walk through them), real cover pieces for LOW tiles (concrete jersey barriers,
 // pallets, steel-cornered crates, workbenches) and shipping-container hardware
 // (corner castings, door locking bars, stencils). Everything static is merged per
 // material to keep draw calls low.
@@ -112,15 +112,6 @@ function wallSign(a: THREE.Group, u: number, k: number): void {
   a.add(mesh(rbox(0.6, 0.24, 0.015, 0.004), M.darkSteel, u, 1.75, 0.008));
   a.add(mesh(new THREE.PlaneGeometry(0.58, 0.22), signMat(t, bg, fg), u, 1.75, 0.017));
 }
-function locker(a: THREE.Group, u: number): void {
-  const m = mats();
-  for (let i = 0; i < 2; i++) {
-    a.add(mesh(rbox(0.38, 1.85, 0.45, 0.01), m.bench, u - 0.2 + i * 0.4, 0.925, 0.23));
-    for (let j = 0; j < 4; j++) a.add(mesh(new THREE.BoxGeometry(0.2, 0.012, 0.01), M.darkSteel, u - 0.2 + i * 0.4, 1.6 + j * 0.035, 0.456));
-    a.add(mesh(rbox(0.03, 0.1, 0.02, 0.005), m.galv, u - 0.06 + i * 0.4, 1.0, 0.46));
-  }
-}
-
 // --- exterior wall fixtures ----------------------------------------------------------------------
 function downspout(a: THREE.Group, u: number): void {
   const m = mats();
@@ -136,14 +127,6 @@ function meterBox(a: THREE.Group, u: number): void {
   a.add(mesh(new THREE.PlaneGeometry(0.2, 0.1), signMat('⚡ 400V', '#e0b020', '#111'), u, 1.42, 0.222));
   a.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.8, 10), m.conduit, u + 0.18, 0.4, 0.06));
   a.add(mesh(new THREE.SphereGeometry(0.015, 8, 6), m.ledRed, u - 0.18, 1.48, 0.225));
-}
-function acUnit(a: THREE.Group, u: number): void {
-  const m = mats();
-  a.add(mesh(rbox(0.9, 0.65, 0.4, 0.03), m.galv, u, 0.42, 0.28));
-  a.add(mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.02, 20).rotateX(Math.PI / 2), M.darkSteel, u - 0.12, 0.44, 0.485));
-  for (let i = -3; i <= 3; i++) a.add(mesh(new THREE.BoxGeometry(0.44, 0.012, 0.012), m.galv, u - 0.12, 0.44 + i * 0.06, 0.495));
-  for (const dx of [-0.38, 0.38]) a.add(mesh(rbox(0.06, 0.1, 0.42, 0.01), M.darkSteel, u + dx, 0.05, 0.28));
-  a.add(mesh(new THREE.TorusGeometry(0.16, 0.025, 8, 16, Math.PI / 2), m.pipe, u + 0.3, 0.75, 0.15, 0, Math.PI / 2, 0));
 }
 function floodlight(a: THREE.Group, u: number): void {
   const m = mats();
@@ -187,11 +170,9 @@ export function buildWallDressing(g: Grid): THREE.Group {
           else if (h < 0.15) junctionBox(a, 0);
           else if (h < 0.21) vent(a, 0);
           else if (h < 0.26) wallSign(a, 0, Math.floor(h * 1000));
-          else if (h < 0.29 && isOpen(g.get(x + nx * 2, y + nz * 2))) locker(a, 0);
         } else {
           if (h < 0.1) downspout(a, 0);
           else if (h < 0.16) meterBox(a, 0);
-          else if (h < 0.22 && isOpen(g.get(x + nx * 2, y + nz * 2))) acUnit(a, 0);
           else if (h < 0.27) floodlight(a, 0);
           else if (h < 0.31) wallSign(a, 0, 1);
           // a gutter along the roof edge

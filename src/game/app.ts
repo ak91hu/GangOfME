@@ -72,6 +72,13 @@ export class App {
     setLang(profile.settings.lang || detectLang());
     this.applySettings();
     window.addEventListener('resize', () => this.resize());
+    // H toggles the controls card during play
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'KeyH' || e.repeat || this.screen !== 'play' || this.paused || this.session?.automated) return;
+      this.controlsPinned = !(this.controlsPinned || this.controlsT > 0);
+      this.controlsT = 0;
+      this.updateControls(0);
+    });
     this.resize();
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
@@ -182,10 +189,11 @@ export class App {
     const s = this.session!;
     const w = s.world;
     const mouse = this.r.toWorld(this.input.mouseX, this.input.mouseY);
-    this.r.zoomTarget = s.automated ? 1.9 : 1;
+    this.r.zoomTarget = s.automated ? 1.6 : 1;
+    if (!s.automated && !this.paused) this.updateControls(dt);
     this.r.draw(w, this.paused ? 0 : dt, { aimX: mouse.x, aimY: mouse.y, lead: this.input.usingMouse && !s.automated, showCones: true, reduceMotion: profile.settings.reduceMotion, focus: s.automated ? this.directorFocus() : null });
     const note = s.spec.mode === 'demo' ? this.demoLoopNote : undefined;
-    this.hud.draw(this.r, w, s.raid, this.input, this.paused ? 0 : dt, { showTouch: this.input.usingTouch && !s.automated, demoNote: note, prevEvents: s.prevEvents() });
+    this.hud.draw(this.r, w, s.raid, this.input, this.paused ? 0 : dt, { showTouch: this.input.usingTouch && !s.automated, demoNote: note, prevEvents: s.prevEvents(), reticle: !s.automated && !this.paused });
     if (s.phase === 'done' && this.rewindT < 0) {
       const ctx = this.r.ctx;
       ctx.fillStyle = 'rgba(7,11,20,0.35)';
@@ -261,7 +269,7 @@ export class App {
         this.r.resetCamera();
       }
     }
-    this.r.zoomTarget = 1.9;
+    this.r.zoomTarget = 1.6;
     this.r.draw(s.world, dt, { aimX: 0, aimY: 0, lead: false, showCones: true, reduceMotion: profile.settings.reduceMotion, focus: null });
   }
 
@@ -414,8 +422,7 @@ export class App {
       this.showPause();
     } else {
       audio.resume();
-      clear(this.ui);
-      this.ui.className = 'ui hidden';
+      this.playOverlay();
     }
   }
 
@@ -466,8 +473,16 @@ export class App {
     this.hud.showJumpHint = s.isFinal && !s.automated;
     this.r.resetCamera();
     clear(this.ui);
-    this.ui.className = s.automated ? 'ui overlay-demo' : 'ui hidden';
-    if (s.automated) this.ui.appendChild(this.demoBar());
+    if (s.automated) {
+      this.ui.className = 'ui overlay-demo';
+      this.ui.appendChild(this.demoBar());
+    }
+    this.canvas.classList.toggle('play', !s.automated); // the HUD draws its own reticle
+    if (!s.automated) {
+      // show the controls for the first loops of a session (always in tutorials)
+      this.controlsT = s.loopIndex === 0 || s.spec.level.tutorial ? 14 : 0;
+      this.playOverlay();
+    }
     for (const c of [this.canvas, this.r.overlay]) c.classList.remove('hidden');
     // deja vu ghosts from earlier loops
     const ghosts = [];
@@ -636,6 +651,7 @@ export class App {
     this.ui.className = 'ui screen-' + screen;
     // the 3D view stays visible behind every screen (attract backdrop); the HUD overlay only in play
     this.canvas.classList.remove('hidden');
+    if (screen !== 'play') this.canvas.classList.remove('play');
     this.r.overlay.classList.toggle('hidden', screen !== 'play');
     if (screen !== 'play') this.r.ctx.clearRect(0, 0, this.r.overlay.width, this.r.overlay.height);
     for (const n of nodes) if (n) this.ui.appendChild(n);
@@ -650,6 +666,45 @@ export class App {
       onClick();
     });
     return b;
+  }
+
+  /** Keyboard + mouse legend with keycaps (play overlay and briefing). */
+  private controlsCard(compact = false): HTMLElement {
+    const k = (...keys: string[]) => h('span', { class: 'keys' }, ...keys.map((x) => h('kbd', null, x)));
+    const row = (keys: HTMLElement, label: string) => h('div', { class: 'ctl-row' }, keys, h('span', null, label));
+    return h('div', { class: 'controls' + (compact ? ' compact' : '') },
+      compact ? null : h('h4', null, t('ctl.title')),
+      row(k('W', 'A', 'S', 'D'), t('ctl.move')),
+      row(k(t('ctl.mouse')), t('ctl.aim')),
+      row(k(t('ctl.lmb')), t('ctl.fire')),
+      row(k('E'), t('ctl.use')),
+      row(k('Space'), t('ctl.dodge')),
+      row(k('F'), t('ctl.ability')),
+      row(k('Q'), t('ctl.gadget')),
+      row(k('Shift'), t('ctl.fracture')),
+      row(k('R'), t('ctl.restart')),
+      row(k('Esc'), t('ctl.pause')),
+      compact ? null : h('small', { class: 'muted' }, t('ctl.toggle')));
+  }
+
+  /** In play: the controls card fades out after a while; H toggles it. */
+  private controlsT = 0;
+  private controlsPinned = false;
+  private playOverlay(): void {
+    const s = this.session;
+    clear(this.ui);
+    if (!s || s.automated) return;
+    this.ui.className = 'ui overlay-play';
+    const card = this.controlsCard();
+    this.ui.appendChild(card);
+    this.ui.appendChild(h('div', { class: 'ctl-hint' }, h('kbd', null, 'H'), ' ', t('ctl.title')));
+    this.updateControls(0);
+  }
+
+  private updateControls(dt: number): void {
+    this.controlsT = Math.max(0, this.controlsT - dt);
+    const card = this.ui.querySelector('.controls');
+    if (card) card.classList.toggle('on', (this.controlsT > 0 || this.controlsPinned) && !this.input.usingTouch);
   }
 
   private header(title: string, back?: () => void): HTMLElement {
@@ -798,7 +853,7 @@ export class App {
           h('div', { class: 'minimap-frame' }, cv),
           h('p', { class: 'brief-desc' }, t(lv.descKey)), h('p', { class: 'muted small' }, t('brief.infoHint'))),
         h('div', { class: 'brief-side' },
-          h('div', { class: 'side-scroll' }, h('h4', null, t('brief.intel')), intelList, facts, mods, loadout, h('p', { class: 'muted small' }, t('brief.risk'))),
+          h('div', { class: 'side-scroll' }, h('h4', null, t('brief.intel')), intelList, facts, mods, loadout, h('h4', null, t('ctl.title')), this.controlsCard(true), h('p', { class: 'muted small' }, t('brief.risk'))),
           h('div', { class: 'side-cta' }, start))));
     requestAnimationFrame(redraw);
   }

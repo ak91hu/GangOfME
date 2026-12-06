@@ -25,7 +25,7 @@ export interface SoldierStyle {
   accent: THREE.ColorRepresentation;
 }
 
-const SCALE = 1.15; // slightly larger than life so silhouettes read from the top-down camera
+const SCALE = 1.22; // larger than life so silhouettes read from the top-down camera
 
 /** Fresh emissive material per figure (its color is animated per unit). */
 function accentMat(color: THREE.ColorRepresentation, intensity: number): THREE.MeshStandardMaterial {
@@ -40,6 +40,7 @@ export function buildSoldier(s: SoldierStyle): Figure {
   const H = gear(s.helmetColor, 0.55, 0.15, rim);
   const accent = accentMat(s.accent, 3.2);
   const accentSoft = accentMat(s.accent, 1.4);
+  const glowLens = new THREE.MeshStandardMaterial({ color: 0x401008, emissive: 0xff5a22, emissiveIntensity: 1.4, roughness: 0.1, metalness: 0.4 });
   const b = s.bulk;
 
   const root = new THREE.Group();
@@ -93,8 +94,9 @@ export function buildSoldier(s: SoldierStyle): Figure {
   torso.add(ab);
   torso.add(mesh(rbox(0.26, 0.32, 0.44 * b, 0.1), U, 0, 0.46, 0)); // chest
   // plate carrier
-  torso.add(mesh(rbox(0.05, 0.31, 0.3 * b, 0.02), G, 0.13, 0.46, 0));
-  torso.add(mesh(rbox(0.05, 0.31, 0.3 * b, 0.02), G, -0.13, 0.47, 0));
+  torso.add(mesh(rbox(0.075, 0.34, 0.34 * b, 0.03), G, 0.14, 0.46, 0));
+  torso.add(mesh(rbox(0.075, 0.34, 0.34 * b, 0.03), G, -0.14, 0.47, 0));
+  torso.add(mesh(new THREE.TorusGeometry(0.09, 0.03, 8, 18).rotateX(Math.PI / 2), G, 0.01, 0.63, 0)); // padded collar
   for (const z of [-1, 1]) {
     torso.add(mesh(rbox(0.23, 0.14, 0.04, 0.015), G, 0, 0.38, z * 0.19 * b)); // cummerbund
     torso.add(mesh(rbox(0.29, 0.03, 0.075, 0.01), G, 0, 0.615, z * 0.11 * b)); // shoulder straps
@@ -160,11 +162,13 @@ export function buildSoldier(s: SoldierStyle): Figure {
   }
 
   // --- neck and head --------------------------------------------------------------------------
-  torso.add(limb(v3(0, 0.6, 0), v3(0.01, 0.73, 0), 0.052, 0.048, s.helmet === 'cap' ? M.skin : cloth(0x16181c, rim)));
+  // bare face (with goggles or a visor) unless the kit wears a hood or a heavy faceplate
+  const bareFace = s.helmet === 'fast' || s.helmet === 'visor' || s.helmet === 'cap' || s.helmet === 'boonie';
+  torso.add(limb(v3(0, 0.6, 0), v3(0.01, 0.73, 0), 0.056, 0.05, bareFace ? M.skin : cloth(0x16181c, rim)));
   const head = new THREE.Group();
   head.position.set(0.015, 0.8, 0);
   torso.add(head);
-  const face = s.helmet === 'cap' ? M.skin : cloth(0x16181c, rim); // balaclava unless a guard
+  const face = bareFace ? M.skin : cloth(0x16181c, rim); // balaclava under hoods and faceplates
   const skull = mesh(sph(0.095, 18, 14), face, 0, 0, 0);
   skull.scale.set(1.05, 1.15, 0.92);
   head.add(skull);
@@ -188,10 +192,17 @@ export function buildSoldier(s: SoldierStyle): Figure {
     head.add(mesh(rbox(0.03, 0.034, 0.15, 0.01), M.glass, 0.085, 0.015, 0));
     head.add(mesh(rbox(0.006, 0.01, 0.14, 0.003), accentSoft, 0.1, 0.03, 0));
   };
+  // ballistic goggles with tinted orange lenses and a strap around the helmet
+  const goggles = () => {
+    head.add(mesh(rbox(0.05, 0.054, 0.18, 0.016), M.polymer, 0.083, 0.026, 0));
+    for (const z of [-0.044, 0.044]) head.add(mesh(rbox(0.014, 0.04, 0.066, 0.012), glowLens, 0.108, 0.027, z));
+    head.add(mesh(new THREE.CylinderGeometry(0.129, 0.129, 0.022, 24, 1, true), M.webbing, -0.008, 0.03, 0));
+    head.add(mesh(rbox(0.012, 0.02, 0.03, 0.004), M.skin, 0.1, -0.06, 0)); // chin
+  };
   switch (s.helmet) {
     case 'fast':
       fast(H);
-      eyepro();
+      goggles();
       break;
     case 'visor':
       fast(H);
@@ -300,13 +311,13 @@ export function buildSoldier(s: SoldierStyle): Figure {
     const dir = new THREE.Vector3().subVectors(Hn, E).normalize();
     const cuff = limb(E.clone().lerp(Hn, 0.8), Hn, 0.047, 0.045, M.webbing);
     arm.add(cuff);
-    const glove = mesh(rbox(0.05, 0.09, 0.075, 0.018), M.glove, Hn.x, Hn.y, Hn.z);
+    const glove = mesh(rbox(0.062, 0.1, 0.088, 0.022), M.glove, Hn.x, Hn.y, Hn.z);
     glove.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
     glove.position.addScaledVector(dir, 0.03);
     arm.add(glove);
-    if (s.heavy) {
-      const pad = mesh(sph(0.075, 12, 8), G, S.x, S.y + 0.02, S.z);
-      pad.scale.set(1.1, 0.8, 1.1);
+    if (s.heavy || !s.enemy) {
+      const pad = mesh(sph(0.088, 14, 10), G, S.x, S.y + 0.03, S.z + side * 0.012);
+      pad.scale.set(1.2, 0.78, 1.15);
       arm.add(pad);
     }
     arms.push(arm);
@@ -330,15 +341,15 @@ export function buildSoldier(s: SoldierStyle): Figure {
 
 /** Kit looks: color schemes, headgear, packs and weapons per operative class. */
 export const KIT_LOOK: Record<string, Omit<SoldierStyle, 'accent'>> = {
-  breacher: { uniform: 0x2b2f33, pants: 0x3b4232, plate: 0x3b4232, helmet: 'fast', helmetColor: 0x3b4232, pack: 'charges', weapon: 'shotgun', hold: 'shoulder', bulk: 1.12, heavy: true },
-  shade: { uniform: 0x262a30, pants: 0x2a2e34, plate: 0x30343a, helmet: 'hood', helmetColor: 0x1a1c20, pack: 'hydration', weapon: 'smg', hold: 'shoulder', bulk: 0.94 },
-  gunner: { uniform: 0x434a36, pants: 0x4b5240, plate: 0x6b5d45, helmet: 'heavy', helmetColor: 0x434a36, pack: 'ammo', weapon: 'lmg', hold: 'hip', bulk: 1.18, heavy: true, furniture: 'black' },
-  tech: { uniform: 0x4a4f57, pants: 0x3a3e45, plate: 0x8b7757, helmet: 'visor', helmetColor: 0x3a3e45, pack: 'antenna', weapon: 'arcPistol', hold: 'pistol', bulk: 1.0, furniture: 'fde' },
+  breacher: { uniform: 0x6e6a48, pants: 0x625e40, plate: 0xb09872, helmet: 'fast', helmetColor: 0xb09872, pack: 'charges', weapon: 'shotgun', hold: 'shoulder', bulk: 1.14, heavy: true },
+  shade: { uniform: 0x464c56, pants: 0x3e434c, plate: 0x585e68, helmet: 'hood', helmetColor: 0x3a3f48, pack: 'hydration', weapon: 'smg', hold: 'shoulder', bulk: 0.96 },
+  gunner: { uniform: 0x8a7c58, pants: 0x7a6e4e, plate: 0x667044, helmet: 'heavy', helmetColor: 0x667044, pack: 'ammo', weapon: 'lmg', hold: 'hip', bulk: 1.2, heavy: true, furniture: 'black' },
+  tech: { uniform: 0x5e6a78, pants: 0x4e5866, plate: 0xa88e64, helmet: 'visor', helmetColor: 0xa88e64, pack: 'antenna', weapon: 'arcPistol', hold: 'pistol', bulk: 1.02, furniture: 'fde' },
 };
 
 export const ENEMY_LOOK: Record<string, Omit<SoldierStyle, 'accent'>> = {
-  guard: { uniform: 0x1e2636, pants: 0x1a202c, plate: 0x3a3f48, helmet: 'cap', helmetColor: 0x161b26, pack: 'radio', weapon: 'rifle', hold: 'shoulder', bulk: 1.0, enemy: true },
-  rusher: { uniform: 0x16171a, pants: 0x16171a, plate: 0x2a2c30, helmet: 'heavy', helmetColor: 0x202226, pack: 'none', weapon: 'baton', hold: 'onehand', bulk: 1.28, heavy: true, enemy: true },
-  sniper: { uniform: 0x3f4430, pants: 0x3a3c2c, plate: 0x4a4a34, helmet: 'boonie', helmetColor: 0x4a4a32, pack: 'radio', weapon: 'sniper', hold: 'shoulder', bulk: 0.96, ghillie: true, enemy: true, furniture: 'fde' },
-  shield: { uniform: 0x14161a, pants: 0x14161a, plate: 0x26282d, helmet: 'heavy', helmetColor: 0x1a1c20, pack: 'none', weapon: 'pistol', hold: 'shield', bulk: 1.14, heavy: true, enemy: true },
+  guard: { uniform: 0x2c3a58, pants: 0x262f44, plate: 0x50586a, helmet: 'cap', helmetColor: 0x1e2638, pack: 'radio', weapon: 'rifle', hold: 'shoulder', bulk: 1.02, enemy: true },
+  rusher: { uniform: 0x2a2c32, pants: 0x24262b, plate: 0x6a2028, helmet: 'heavy', helmetColor: 0x2e3036, pack: 'none', weapon: 'baton', hold: 'onehand', bulk: 1.28, heavy: true, enemy: true },
+  sniper: { uniform: 0x4e5438, pants: 0x464a32, plate: 0x5a5a3e, helmet: 'boonie', helmetColor: 0x5a5a3c, pack: 'radio', weapon: 'sniper', hold: 'shoulder', bulk: 0.98, ghillie: true, enemy: true, furniture: 'fde' },
+  shield: { uniform: 0x22252c, pants: 0x1e2126, plate: 0x3a3e46, helmet: 'heavy', helmetColor: 0x2a2d34, pack: 'none', weapon: 'pistol', hold: 'shield', bulk: 1.16, heavy: true, enemy: true },
 };

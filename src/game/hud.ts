@@ -63,7 +63,7 @@ export class Hud {
     return [0.9, 1, 1.18][profile.settings.textSize] ?? 1;
   }
 
-  draw(r: Renderer, w: World, raid: Raid | null, input: Input, dt: number, opt: { showTouch: boolean; demoNote?: string; prevEvents: SimEvent[][] }): void {
+  draw(r: Renderer, w: World, raid: Raid | null, input: Input, dt: number, opt: { showTouch: boolean; demoNote?: string; prevEvents: SimEvent[][]; reticle?: boolean }): void {
     const ctx = r.ctx;
     // panels scale with the viewport so small landscape phones keep most of the view
     const ui = Math.max(0.62, Math.min(1, r.W / 1280, r.H / 640));
@@ -82,6 +82,7 @@ export class Hud {
 
     // world-anchored elements go first so panels sit on top of them
     this.drawWorldMarks(r, w, input);
+    if (opt.reticle && input.usingMouse) this.drawReticle(r, w, input);
     this.drawOffscreen(r, w);
     ctx.setTransform(r.dpr * ui, 0, 0, r.dpr * ui, 0, 0);
 
@@ -494,6 +495,44 @@ export class Hud {
   }
 
   // --- world-anchored prompts and warnings ----------------------------------------------------------
+  /** Aim reticle at the mouse with a dashed aim line from the present unit (replaces the OS cursor). */
+  private drawReticle(r: Renderer, w: World, input: Input): void {
+    const ctx = r.ctx;
+    const p = w.present;
+    if (!p || !p.alive || p.extracted) return;
+    const mx = input.mouseX;
+    const my = input.mouseY;
+    const u = r.project(p.x / ONE, p.y / ONE, 1.0);
+    ctx.save();
+    ctx.setLineDash([6, 6]);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(46,230,255,0.35)';
+    ctx.beginPath();
+    ctx.moveTo(u.x, u.y);
+    ctx.lineTo(mx, my);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // dark under-stroke so the reticle reads on any background
+    for (const [col, lw] of [['rgba(0,0,0,0.75)', 4], [C.present, 2]] as const) {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.arc(mx, my, 13, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        ctx.moveTo(mx + dx * 8, my + dy * 8);
+        ctx.lineTo(mx + dx * 19, my + dy * 19);
+      }
+      ctx.stroke();
+    }
+    ctx.fillStyle = C.present;
+    ctx.beginPath();
+    ctx.arc(mx, my, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   private drawWorldMarks(r: Renderer, w: World, input: Input): void {
     const ctx = r.ctx;
     const p = w.present;

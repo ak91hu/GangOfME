@@ -12,7 +12,7 @@
   <a href="https://github.com/ak91hu/GangOfME/actions/workflows/pages.yml"><img src="https://github.com/ak91hu/GangOfME/actions/workflows/pages.yml/badge.svg" alt="Pages"></a>
   <img src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
   <img src="https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white" alt="Vite">
-  <img src="https://img.shields.io/badge/Three.js-PBR%20%C2%B7%20bloom%20%C2%B7%20rain-000000?logo=threedotjs&logoColor=white" alt="Three.js">
+  <img src="https://img.shields.io/badge/Three.js-PBR%20%C2%B7%20contours%20%C2%B7%20rain-000000?logo=threedotjs&logoColor=white" alt="Three.js">
   <img src="https://img.shields.io/badge/Web%20Audio-128%20BPM%20synthesized-FFB020" alt="Web Audio">
   <img src="https://img.shields.io/badge/tests-20%20passing-3DFF8A?logo=vitest&logoColor=white" alt="Tests">
   <img src="https://img.shields.io/badge/simulation-deterministic%2060%20Hz-2EE6FF" alt="Deterministic">
@@ -88,6 +88,9 @@ Rainy neon-noir 3D, built entirely in code: wet asphalt with mirror-like puddles
 | Jump Cut into an echo (final loop) | `1`–`4` | – | double-tap its roster chip |
 | Restart loop | hold `R` | hold `Select` | hold `↺` |
 | Pause | `Esc` / `P` | `Start` | `II` |
+| Show / hide the controls card | `H` | – | – |
+
+An on-screen controls card is shown for the first loop of each session (and throughout the tutorial), and the briefing lists the keys too. With a mouse, the system cursor is replaced by an aim reticle with a dashed aim line from your soldier.
 
 Aim assist (off / weak / normal / strong), auto-fire and left-handed mirroring are in the settings.
 
@@ -144,8 +147,9 @@ src/
 │  ├─ bot.ts · plans.ts  autopilot and designer reference solutions (golden replays, showcase, teaser)
 │  └─ balance.json       every tunable number in one place
 ├─ game/                 browser client
-│  ├─ gfx/scene3d.ts     Three.js: perspective 58° top-down camera, level geometry from the grid, PBR + shadows, bloom,
-│  │                     AgX tone mapping, rain, alarm beacons, ray-cast vision cones, VFX, VHS rewind / fracture post shader
+│  ├─ gfx/scene3d.ts     Three.js: perspective 58° top-down camera, level geometry from the grid, PBR + shadows, light bloom,
+│  │                     ACES tone mapping, rain, alarm beacons, ray-cast vision cones, VFX, VHS rewind / fracture post shader
+│  ├─ gfx/outline.ts     depth-based contour pass: crisp dark silhouettes around soldiers, cover and wall edges
 │  ├─ gfx/soldier.ts     procedural soldiers: uniforms, plate carriers, helmets / hoods / faceplates, IK arms on the weapon
 │  ├─ gfx/weapons.ts     procedural firearms from real parts (carbine, SMG, shotgun, LMG, pistol, sniper rifle, baton)
 │  ├─ gfx/props.ts       wall fixtures, cover pieces (barriers, crates, pallets, workbenches), container hardware
