@@ -251,11 +251,14 @@ export function grating(): PbrSet {
     const height = new Float32Array(S * S);
     const rough = new Float32Array(S * S);
     const albedo = colorCanvas(S, (i, x, y) => {
-      const bar = x % 16 < 4 || y % 64 < 4;
-      height[i] = bar ? 1 : 0;
-      rough[i] = bar ? 0.45 : 0.9;
-      const v = bar ? 0.4 + n[i] * 0.15 : 0.05;
-      return [v * 0.9 * 255, v * 0.95 * 255, v * 255];
+      // galvanized bearing bars and cross rods over a visible deck below, so the walkway
+      // reads as solid footing rather than a black void
+      const bar = x % 16 < 5 || y % 32 < 4;
+      const frame = x % 128 < 3 || y % 128 < 3;
+      height[i] = frame ? 1 : bar ? 0.8 : 0;
+      rough[i] = bar || frame ? 0.5 : 0.95;
+      const v = frame ? 0.5 + n[i] * 0.1 : bar ? 0.62 + n[i] * 0.16 : 0.24 + n[i] * 0.08;
+      return [v * 0.92 * 255, v * 0.96 * 255, v * 255];
     });
     return { albedo, rough: grayCanvas(rough, S), height, nStrength: 5 };
   });
@@ -723,11 +726,91 @@ export function camo(name: string): THREE.Texture {
       }
     }
   }
+  // field wear: sun-faded patches, grime and a few scuffs (all tileable)
+  const fade = noiseField(S, 4242 + name.length, 4, 3);
+  const img = g.getImageData(0, 0, S, S);
+  const d = img.data;
+  for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+    const f = (fade[p] - 0.5) * 34; // + lighter (faded), − darker (grime)
+    const grain = (r.next() - 0.5) * 10;
+    d[i] = Math.max(0, Math.min(255, d[i] + f + grain));
+    d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + f * 0.95 + grain));
+    d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + f * 0.85 + grain));
+  }
+  g.putImageData(img, 0, 0);
+  g.strokeStyle = 'rgba(210,200,170,0.18)';
+  g.lineWidth = 1;
+  for (let i = 0; i < 40; i++) {
+    const x = r.next() * S;
+    const y = r.next() * S;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + r.range(-6, 6), y + r.range(2, 7));
+    g.stroke();
+  }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   camoCache.set(name, t);
+  return t;
+}
+
+let armorTex: THREE.Texture | null = null;
+/**
+ * Battle-worn white hard-shell armor: off-white base, grey scuffs and scratches,
+ * grime gathered in patches and a few scorch marks from near misses.
+ */
+export function armorWear(): THREE.Texture {
+  if (armorTex) return armorTex;
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  const r = new Rng(777);
+  const grime = noiseField(S, 31, 5, 4);
+  const img = g.createImageData(S, S);
+  for (let i = 0, p = 0; p < S * S; i += 4, p++) {
+    const v = 236 - Math.max(0, grime[p] - 0.55) * 120 + (r.next() - 0.5) * 6;
+    img.data[i] = v;
+    img.data[i + 1] = v * 0.995;
+    img.data[i + 2] = v * 0.985;
+    img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  // scuffs: short grey drags
+  g.lineCap = 'round';
+  for (let i = 0; i < 70; i++) {
+    const x = r.next() * S;
+    const y = r.next() * S;
+    const a = r.range(0, Math.PI);
+    const l = r.range(4, 22);
+    g.strokeStyle = `rgba(90,92,96,${r.range(0.12, 0.35)})`;
+    g.lineWidth = r.range(0.6, 2.2);
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+    g.stroke();
+  }
+  // scorch marks
+  for (let i = 0; i < 5; i++) {
+    const x = r.next() * S;
+    const y = r.next() * S;
+    const rad = r.range(6, 16);
+    const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+    gr.addColorStop(0, 'rgba(25,20,16,0.85)');
+    gr.addColorStop(0.5, 'rgba(60,48,38,0.45)');
+    gr.addColorStop(1, 'rgba(60,48,38,0)');
+    g.fillStyle = gr;
+    g.beginPath();
+    g.arc(x, y, rad, 0, Math.PI * 2);
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  armorTex = t;
   return t;
 }
 

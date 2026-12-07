@@ -6,7 +6,7 @@
 // sunglasses, beards, gloves and lugged assault boots. Both arms are solved with
 // two-bone IK onto the weapon's grip and support hand, so every figure holds its gun.
 import * as THREE from 'three';
-import { M, camoCloth, cap, cloth, gear, ik, limb, mergeStatic, mesh, organic, rbox, sph, tubeX, v3, type Figure } from './common';
+import { M, addRim, camoCloth, cap, cloth, gear, ik, limb, mergeStatic, mesh, organic, rbox, sph, tubeX, v3, type Figure } from './common';
 import * as TX from './textures';
 import { facePatch, faceMaterial, skinMaterial } from './face';
 import { buildWeapon, type WeaponKind } from './weapons';
@@ -15,7 +15,8 @@ export interface SoldierStyle {
   uniform: number; // sleeves (when no camouflage is set)
   pants: number;
   plate: number; // plate carrier and pouches
-  helmet: 'fast' | 'hood' | 'heavy' | 'visor' | 'cap' | 'boonie' | 'none';
+  helmet: 'fast' | 'hood' | 'heavy' | 'visor' | 'cap' | 'boonie' | 'none' | 'shell';
+  armor?: 'shell'; // white hard-shell armor over a black undersuit (security troopers)
   helmetColor: number;
   helmetCamo?: string; // camouflage helmet cover
   pack: 'charges' | 'none' | 'ammo' | 'antenna' | 'radio' | 'hydration';
@@ -114,6 +115,20 @@ function along(g: THREE.BufferGeometry, mat: THREE.Material, a: THREE.Vector3, b
 /** Thin ring (strap, band, cuff) around an upright cylinder of radius r. */
 const band = (r: number, h: number, seg = 14) => new THREE.CylinderGeometry(r, r, h, seg, 1, true);
 
+const shellCache = new Map<number, THREE.MeshPhysicalMaterial>();
+/** Battle-worn glossy white hard shell (clear-coated, scuffed and scorched). */
+function shellArmor(rim: number): THREE.MeshPhysicalMaterial {
+  let m = shellCache.get(rim);
+  if (!m) {
+    const map = TX.armorWear().clone();
+    map.repeat.set(1.5, 1.5);
+    map.needsUpdate = true;
+    m = addRim(new THREE.MeshPhysicalMaterial({ color: 0xd9dce0, map, roughness: 0.32, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.22 }), rim, 2.2);
+    shellCache.set(rim, m);
+  }
+  return m;
+}
+
 const flagCache = new Map<number, THREE.MeshStandardMaterial>();
 /** Subdued flag / unit patch on a velcro panel (a tiny canvas texture). */
 function patchMat(tone: number): THREE.MeshStandardMaterial {
@@ -140,16 +155,20 @@ function patchMat(tone: number): THREE.MeshStandardMaterial {
 
 export function buildSoldier(s: SoldierStyle): Figure {
   const rim = s.enemy ? 0xa05060 : 0x5f7fb0;
-  const U = s.camo ? camoCloth(s.camo, rim) : cloth(s.uniform, rim); // sleeves
-  const P = s.camo ? camoCloth(s.camo, rim) : cloth(s.pants, rim); // trousers
-  const SH = s.shirtCamo && s.camo ? camoCloth(s.camo, rim) : cloth(s.shirt ?? s.uniform, rim); // shirt torso
+  const shell = s.armor === 'shell';
+  const AR = shellArmor(rim); // glossy white hard shell (only used by shell-armored figures)
+  const suit = cloth(0x4a505a, rim); // slate-grey flexible undersuit between the plates
+  const livery = gear(0xb0222e, 0.5, 0.05, rim); // corporate red stripes
+  const U = shell ? suit : s.camo ? camoCloth(s.camo, rim) : cloth(s.uniform, rim); // sleeves
+  const P = shell ? suit : s.camo ? camoCloth(s.camo, rim) : cloth(s.pants, rim); // trousers
+  const SH = shell ? suit : s.shirtCamo && s.camo ? camoCloth(s.camo, rim) : cloth(s.shirt ?? s.uniform, rim); // shirt torso
   const G = s.plateCamo ? camoCloth(s.plateCamo, rim) : cloth(s.plate, rim); // carrier soft goods (cordura)
-  const GH = gear(s.plate, 0.7, 0.05, rim); // hard pads and caps in the gear color
-  const KP = s.kneePad !== undefined ? gear(s.kneePad, 0.5, 0.05, rim) : GH;
-  const H = s.helmetCamo ? camoCloth(s.helmetCamo, rim) : gear(s.helmetColor, 0.65, 0.1, rim);
+  const GH = shell ? AR : gear(s.plate, 0.7, 0.05, rim); // hard pads and caps in the gear color
+  const KP = shell ? AR : s.kneePad !== undefined ? gear(s.kneePad, 0.5, 0.05, rim) : GH;
+  const H = shell ? AR : s.helmetCamo ? camoCloth(s.helmetCamo, rim) : gear(s.helmetColor, 0.65, 0.1, rim);
   const W = M.webbing;
-  const BT = s.boots !== undefined ? gear(s.boots, 0.85, 0.02, rim) : M.boot;
-  const GL = s.gloves !== undefined ? cloth(s.gloves, rim) : M.glove;
+  const BT = shell ? gear(0x2a2d33, 0.85, 0.02, rim) : s.boots !== undefined ? gear(s.boots, 0.85, 0.02, rim) : M.boot;
+  const GL = shell ? suit : s.gloves !== undefined ? cloth(s.gloves, rim) : M.glove;
   const accent = accentMat(s.accent, 3.2);
   const accentSoft = accentMat(s.accent, 1.4);
   const lens = new THREE.MeshStandardMaterial({
@@ -163,6 +182,8 @@ export function buildSoldier(s: SoldierStyle): Figure {
   const faceSeed = s.faceSeed ?? (s.enemy ? 101 : OPERATIVE_FACE);
   const SK = skinMaterial(faceSeed);
   const b = s.bulk;
+  const visorDark = new THREE.MeshPhysicalMaterial({ color: 0x0a0c10, roughness: 0.08, metalness: 0.6, clearcoat: 1, clearcoatRoughness: 0.05 });
+  const faceShield = new THREE.MeshPhysicalMaterial({ color: 0xffb060, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.32, clearcoat: 1, depthWrite: false, side: THREE.DoubleSide });
   const visorGlass = new THREE.MeshStandardMaterial({ color: 0x0a1420, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.55 });
 
   const root = new THREE.Group();
@@ -181,10 +202,15 @@ export function buildSoldier(s: SoldierStyle): Figure {
     // thigh in loose trousers: full at the seat, quadriceps forward, tapering into the knee
     hip.add(organic(v3(0, 0.06, 0), v3(0.03, -0.45, 0), FWD, { r: [[0, 0.118], [0.2, 0.122], [0.55, 0.106], [0.85, 0.086], [1, 0.08]], ex: 1.02, ez: 0.94, bulge: [[0, -0.01], [0.4, 0.008], [1, 0]], folds: 0.05, foldAt: [[0, 0.5], [0.5, 0.15], [0.8, 0.7], [1, 1]], seed: side + 3 }, P));
     hip.add(mesh(sph(0.112, 16, 10), P, -0.005, 0.04, 0)); // seat
-    // thigh cargo pocket with flap, side seam
-    hip.add(mesh(rbox(0.085, 0.13, 0.045, 0.014), P, 0.0, -0.21, side * 0.088));
-    hip.add(mesh(rbox(0.09, 0.03, 0.05, 0.008), P, 0.0, -0.135, side * 0.092));
-    hip.add(mesh(rbox(0.012, 0.006, 0.02, 0.002), W, 0.0, -0.15, side * 0.118)); // flap tab
+    if (shell) {
+      // thigh shell: a moulded plate wrapping the front and outside of the thigh
+      hip.add(organic(v3(0.004, -0.05, 0), v3(0.026, -0.35, 0), FWD, { r: [[0, 0.134], [0.5, 0.124], [1, 0.104]], ex: 1.06, ez: 1.02, rings: 8, seg: 20 }, AR));
+    } else {
+      // thigh cargo pocket with flap, side seam
+      hip.add(mesh(rbox(0.085, 0.13, 0.045, 0.014), P, 0.0, -0.21, side * 0.088));
+      hip.add(mesh(rbox(0.09, 0.03, 0.05, 0.008), P, 0.0, -0.135, side * 0.092));
+      hip.add(mesh(rbox(0.012, 0.006, 0.02, 0.002), W, 0.0, -0.15, side * 0.118)); // flap tab
+    }
     if (side === 1 && s.hold !== 'pistol' && !s.enemy) {
       // drop-leg holster with a sidearm and two leg straps
       hip.add(mesh(rbox(0.075, 0.17, 0.045, 0.014), G, 0.005, -0.13, 0.115));
@@ -204,6 +230,8 @@ export function buildSoldier(s: SoldierStyle): Figure {
     knee.add(pad);
     knee.add(mesh(rbox(0.03, 0.15, 0.12, 0.02), P, 0.05, 0.02, 0)); // pad pocket
     knee.add(mesh(sph(0.08, 12, 8), P, 0, 0, 0));
+    if (shell) knee.add(mesh(rbox(0.012, 0.16, 0.026, 0.004), livery, 0.075, -0.17, 0)); // shin stripe
+    if (shell) knee.add(organic(v3(-0.004, -0.06, 0), v3(-0.018, -0.3, 0), FWD, { r: [[0, 0.094], [0.3, 0.096], [1, 0.082]], ex: 1.05, ez: 1.0, bulge: [[0, -0.004], [0.4, -0.01], [1, 0]], rings: 8, seg: 20 }, AR)); // shin greave
     // shin: calf muscle behind, trousers bunching and bloused over the boot top
     knee.add(organic(v3(0, 0.01, 0), v3(-0.02, s.tallBoots ? -0.24 : -0.36, 0), FWD, { r: [[0, 0.08], [0.3, 0.083], [0.7, 0.07], [0.92, 0.072], [1, 0.066]], ex: 0.98, ez: 0.92, bulge: [[0, 0], [0.3, -0.014], [0.7, -0.004], [1, 0]], folds: 0.07, foldAt: [[0, 0.8], [0.3, 0.2], [0.75, 0.6], [1, 1.3]], seed: side * 7 + 1 }, P));
     if (s.tallBoots) {
@@ -244,64 +272,80 @@ export function buildSoldier(s: SoldierStyle): Figure {
     torso.add(mesh(rbox(0.006, 0.2, 0.025, 0.003), SH, 0.132, 0.13, 0));
     for (let i = 0; i < 3; i++) torso.add(mesh(sph(0.006, 6, 4), M.polymer, 0.136, 0.06 + i * 0.07, 0));
   }
-  // battle belt: padded outer belt over the rigger's belt, cobra buckle
-  if (!s.untucked) torso.add(mesh(rbox(0.245, 0.07, 0.355 * b, 0.02), G, 0, 0.1, 0));
-  if (!s.untucked) {
-    torso.add(mesh(rbox(0.25, 0.022, 0.36 * b, 0.006), W, 0, 0.1, 0));
-    torso.add(mesh(rbox(0.012, 0.04, 0.06, 0.006), M.gunMetal, 0.128, 0.1, 0));
-    for (const z of [-0.075, -0.125]) {
-      torso.add(mesh(rbox(0.035, 0.085, 0.04, 0.008), G, 0.13, 0.08, z * b)); // pistol mag pouches
-      torso.add(mesh(rbox(0.02, 0.02, 0.026, 0.004), M.polymer, 0.13, 0.13, z * b));
+  if (shell) {
+    // chest and back shell over the undersuit, a segmented abdomen and a utility belt
+    torso.add(organic(v3(0, 0.33, 0), v3(0, 0.7, 0), FWD, { r: [[0, 0.198], [0.35, 0.226], [0.72, 0.232], [0.9, 0.196], [1, 0.13]], ex: 0.72, ez: b * 1.02, bulge: [[0, 0.012], [0.6, 0.022], [1, 0]], rings: 12, seg: 24 }, AR));
+    // one-piece abdominal plate continuing the chest shell, corporate livery stripes
+    torso.add(organic(v3(0, 0.14, 0), v3(0, 0.36, 0), FWD, { r: [[0, 0.17], [1, 0.19]], ex: 0.66, ez: b * 1.0, bulge: [[0, 0.004], [0.5, 0.014], [1, 0.006]], rings: 8, seg: 22 }, AR));
+    for (const z of [-1, 1]) torso.add(mesh(rbox(0.014, 0.2, 0.04, 0.005), livery, 0.158, 0.56, z * 0.075 * b, z * 0.55, 0, 0)); // chest chevron
+    torso.add(organic(v3(-0.01, 0.68, 0), v3(-0.01, 0.76, 0), FWD, { r: [[0, 0.115], [1, 0.085]], ex: 0.95, ez: 1.05, rings: 4, seg: 20 }, M.gunMetal)); // raised gorget
+    // dark tactical belt with a radio and a mag pouch
+    torso.add(mesh(rbox(0.235, 0.05, 0.36 * b, 0.016), M.polymer, 0, 0.1, 0));
+    torso.add(mesh(rbox(0.03, 0.04, 0.07, 0.008), M.gunMetal, 0.122, 0.1, 0)); // buckle
+    torso.add(mesh(rbox(0.07, 0.09, 0.05, 0.014), M.polymer, 0.02, 0.06, -0.2 * b)); // radio pouch
+    torso.add(mesh(rbox(0.06, 0.08, 0.06, 0.014), M.polymer, 0.05, 0.065, 0.2 * b)); // mag pouch
+    torso.add(mesh(rbox(0.08, 0.2, 0.2 * b, 0.03), AR, -0.17, 0.5, 0)); // back power pack
+    torso.add(mesh(rbox(0.012, 0.03, 0.1, 0.004), accentSoft, -0.212, 0.56, 0)); // status light
+  } else {
+    // battle belt: padded outer belt over the rigger's belt, cobra buckle
+    if (!s.untucked) torso.add(mesh(rbox(0.245, 0.07, 0.355 * b, 0.02), G, 0, 0.1, 0));
+    if (!s.untucked) {
+      torso.add(mesh(rbox(0.25, 0.022, 0.36 * b, 0.006), W, 0, 0.1, 0));
+      torso.add(mesh(rbox(0.012, 0.04, 0.06, 0.006), M.gunMetal, 0.128, 0.1, 0));
+      for (const z of [-0.075, -0.125]) {
+        torso.add(mesh(rbox(0.035, 0.085, 0.04, 0.008), G, 0.13, 0.08, z * b)); // pistol mag pouches
+        torso.add(mesh(rbox(0.02, 0.02, 0.026, 0.004), M.polymer, 0.13, 0.13, z * b));
+      }
+      torso.add(mesh(rbox(0.06, 0.1, 0.09, 0.015), G, 0.06, 0.06, 0.17 * b)); // general purpose pouch
+      torso.add(mesh(rbox(0.08, 0.12, 0.08, 0.025), G, -0.09, 0.04, -0.17 * b)); // dump pouch
+      torso.add(mesh(rbox(0.05, 0.1, 0.15, 0.015), G, -0.14, 0.07, 0)); // IFAK on the back of the belt
+      torso.add(mesh(rbox(0.006, 0.02, 0.03, 0.003), M.shellRed, -0.167, 0.1, 0)); // IFAK pull tab
     }
-    torso.add(mesh(rbox(0.06, 0.1, 0.09, 0.015), G, 0.06, 0.06, 0.17 * b)); // general purpose pouch
-    torso.add(mesh(rbox(0.08, 0.12, 0.08, 0.025), G, -0.09, 0.04, -0.17 * b)); // dump pouch
-    torso.add(mesh(rbox(0.05, 0.1, 0.15, 0.015), G, -0.14, 0.07, 0)); // IFAK on the back of the belt
-    torso.add(mesh(rbox(0.006, 0.02, 0.03, 0.003), M.shellRed, -0.167, 0.1, 0)); // IFAK pull tab
-  }
-  // plate carrier: front and back plate bags with shoulder-cut tops
-  for (const x of [1, -1]) {
-    torso.add(mesh(rbox(0.07, 0.34, 0.33 * b, 0.028), G, x * 0.15, 0.44, 0));
-    torso.add(mesh(rbox(0.065, 0.06, 0.22 * b, 0.02), G, x * 0.148, 0.62, 0));
-  }
-  for (const z of [-1, 1]) {
-    torso.add(mesh(rbox(0.25, 0.16, 0.04, 0.015), G, 0, 0.36, z * 0.2 * b)); // cummerbund
-    for (const y of [0.31, 0.355, 0.4]) torso.add(mesh(rbox(0.22, 0.008, 0.006, 0.002), W, 0, y, z * (0.2 * b + 0.021))); // laser-cut MOLLE rows
-    torso.add(mesh(rbox(0.3, 0.034, 0.08, 0.012), G, 0, 0.62, z * 0.11 * b)); // padded shoulder straps
-    torso.add(mesh(rbox(0.02, 0.03, 0.05, 0.006), M.polymer, 0.18, 0.6, z * 0.11 * b)); // quick-release buckles
-  }
-  torso.add(mesh(rbox(0.006, 0.012, 0.3 * b, 0.002), W, 0.186, 0.29, 0)); // bottom MOLLE row
-  // front: triple rifle magazine pouch with mags and bungee retainers
-  for (let i = -1; i <= 1; i++) {
-    torso.add(mesh(rbox(0.052, 0.13, 0.074, 0.014), G, 0.21, 0.37, i * 0.08 * b));
-    torso.add(mesh(rbox(0.03, 0.04, 0.058, 0.005), M.polymer, 0.205, 0.46, i * 0.08 * b)); // magazine
-    torso.add(mesh(rbox(0.032, 0.006, 0.06, 0.002), M.gunMetal, 0.205, 0.482, i * 0.08 * b)); // feed lips
-    torso.add(mesh(rbox(0.054, 0.012, 0.076, 0.004), W, 0.213, 0.44, i * 0.08 * b)); // bungee
-    torso.add(mesh(rbox(0.012, 0.016, 0.02, 0.004), M.polymer, 0.238, 0.44, i * 0.08 * b)); // pull tab
-  }
-  // admin pouch above the mags with a name tape, PTT, flashlight and tourniquet
-  torso.add(mesh(rbox(0.035, 0.085, 0.17, 0.012), G, 0.2, 0.54, 0));
-  torso.add(mesh(rbox(0.006, 0.026, 0.11, 0.002), W, 0.219, 0.55, 0)); // name tape velcro
-  torso.add(mesh(rbox(0.006, 0.025, 0.07, 0.003), accentSoft, 0.216, 0.598, 0.06)); // chest ID strip (unit color)
-  torso.add(mesh(rbox(0.03, 0.05, 0.03, 0.006), M.polymer, 0.2, 0.6, -0.09 * b)); // PTT
-  torso.add(mesh(tubeX(0.013, 0.08), M.gunMetal, 0.2, 0.585, 0.12 * b)); // flashlight
-  torso.add(along(new THREE.CylinderGeometry(0.018, 0.018, 0.08, 10), M.rubber, v3(0.17, 0.66, -0.11 * b), v3(0.12, 0.56, -0.12 * b), 0.5)); // tourniquet on strap
-  torso.add(mesh(rbox(0.012, 0.016, 0.03, 0.003), M.shellRed, 0.18, 0.61, -0.12 * b));
-  // left side: radio pouch, radio and whip antenna; right: side plate pouch and frag pouch
-  torso.add(mesh(rbox(0.07, 0.14, 0.055, 0.015), G, -0.07, 0.42, -(0.2 * b + 0.045)));
-  torso.add(mesh(rbox(0.05, 0.06, 0.045, 0.008), M.polymer, -0.07, 0.51, -(0.2 * b + 0.045)));
-  torso.add(limb(v3(-0.07, 0.54, -(0.2 * b + 0.045)), v3(-0.1, 0.9, -(0.2 * b + 0.03)), 0.006, 0.003, M.rubber));
-  torso.add(limb(v3(-0.04, 0.5, -(0.2 * b + 0.03)), v3(0.18, 0.6, -0.09 * b), 0.005, 0.005, M.rubber)); // PTT cable
-  torso.add(mesh(rbox(0.11, 0.13, 0.03, 0.012), G, 0.02, 0.4, 0.2 * b + 0.035));
-  torso.add(mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.085, 12), G, 0.09, 0.4, 0.2 * b + 0.055)); // frag pouch
-  // back: drag handle, zip-on panel
-  const drag = mesh(new THREE.TorusGeometry(0.04, 0.009, 6, 12, Math.PI), W, -0.19, 0.64, 0, 0, Math.PI / 2, 0);
-  torso.add(drag);
-  // padded collar under the shoulder straps, and the IR strobe / time-code light
-  torso.add(mesh(new THREE.TorusGeometry(0.09, 0.026, 8, 18).rotateX(Math.PI / 2), G, 0.0, 0.645, 0));
-  torso.add(mesh(rbox(0.04, 0.02, 0.055, 0.006), accent, -0.02, 0.66, -0.15 * b));
-  if (s.heavy) {
-    for (const z of [-1, 1]) torso.add(mesh(rbox(0.16, 0.05, 0.13, 0.025), GH, 0.0, 0.64, z * 0.24 * b, z * 0.35, 0, 0)); // shoulder armor
-    torso.add(mesh(rbox(0.05, 0.13, 0.16, 0.015), G, 0.13, 0.04, 0)); // groin plate
+    // plate carrier: front and back plate bags with shoulder-cut tops
+    for (const x of [1, -1]) {
+      torso.add(mesh(rbox(0.07, 0.34, 0.33 * b, 0.028), G, x * 0.15, 0.44, 0));
+      torso.add(mesh(rbox(0.065, 0.06, 0.22 * b, 0.02), G, x * 0.148, 0.62, 0));
+    }
+    for (const z of [-1, 1]) {
+      torso.add(mesh(rbox(0.25, 0.16, 0.04, 0.015), G, 0, 0.36, z * 0.2 * b)); // cummerbund
+      for (const y of [0.31, 0.355, 0.4]) torso.add(mesh(rbox(0.22, 0.008, 0.006, 0.002), W, 0, y, z * (0.2 * b + 0.021))); // laser-cut MOLLE rows
+      torso.add(mesh(rbox(0.3, 0.034, 0.08, 0.012), G, 0, 0.62, z * 0.11 * b)); // padded shoulder straps
+      torso.add(mesh(rbox(0.02, 0.03, 0.05, 0.006), M.polymer, 0.18, 0.6, z * 0.11 * b)); // quick-release buckles
+    }
+    torso.add(mesh(rbox(0.006, 0.012, 0.3 * b, 0.002), W, 0.186, 0.29, 0)); // bottom MOLLE row
+    // front: triple rifle magazine pouch with mags and bungee retainers
+    for (let i = -1; i <= 1; i++) {
+      torso.add(mesh(rbox(0.052, 0.13, 0.074, 0.014), G, 0.21, 0.37, i * 0.08 * b));
+      torso.add(mesh(rbox(0.03, 0.04, 0.058, 0.005), M.polymer, 0.205, 0.46, i * 0.08 * b)); // magazine
+      torso.add(mesh(rbox(0.032, 0.006, 0.06, 0.002), M.gunMetal, 0.205, 0.482, i * 0.08 * b)); // feed lips
+      torso.add(mesh(rbox(0.054, 0.012, 0.076, 0.004), W, 0.213, 0.44, i * 0.08 * b)); // bungee
+      torso.add(mesh(rbox(0.012, 0.016, 0.02, 0.004), M.polymer, 0.238, 0.44, i * 0.08 * b)); // pull tab
+    }
+    // admin pouch above the mags with a name tape, PTT, flashlight and tourniquet
+    torso.add(mesh(rbox(0.035, 0.085, 0.17, 0.012), G, 0.2, 0.54, 0));
+    torso.add(mesh(rbox(0.006, 0.026, 0.11, 0.002), W, 0.219, 0.55, 0)); // name tape velcro
+    torso.add(mesh(rbox(0.006, 0.025, 0.07, 0.003), accentSoft, 0.216, 0.598, 0.06)); // chest ID strip (unit color)
+    torso.add(mesh(rbox(0.03, 0.05, 0.03, 0.006), M.polymer, 0.2, 0.6, -0.09 * b)); // PTT
+    torso.add(mesh(tubeX(0.013, 0.08), M.gunMetal, 0.2, 0.585, 0.12 * b)); // flashlight
+    torso.add(along(new THREE.CylinderGeometry(0.018, 0.018, 0.08, 10), M.rubber, v3(0.17, 0.66, -0.11 * b), v3(0.12, 0.56, -0.12 * b), 0.5)); // tourniquet on strap
+    torso.add(mesh(rbox(0.012, 0.016, 0.03, 0.003), M.shellRed, 0.18, 0.61, -0.12 * b));
+    // left side: radio pouch, radio and whip antenna; right: side plate pouch and frag pouch
+    torso.add(mesh(rbox(0.07, 0.14, 0.055, 0.015), G, -0.07, 0.42, -(0.2 * b + 0.045)));
+    torso.add(mesh(rbox(0.05, 0.06, 0.045, 0.008), M.polymer, -0.07, 0.51, -(0.2 * b + 0.045)));
+    torso.add(limb(v3(-0.07, 0.54, -(0.2 * b + 0.045)), v3(-0.1, 0.9, -(0.2 * b + 0.03)), 0.006, 0.003, M.rubber));
+    torso.add(limb(v3(-0.04, 0.5, -(0.2 * b + 0.03)), v3(0.18, 0.6, -0.09 * b), 0.005, 0.005, M.rubber)); // PTT cable
+    torso.add(mesh(rbox(0.11, 0.13, 0.03, 0.012), G, 0.02, 0.4, 0.2 * b + 0.035));
+    torso.add(mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.085, 12), G, 0.09, 0.4, 0.2 * b + 0.055)); // frag pouch
+    // back: drag handle, zip-on panel
+    const drag = mesh(new THREE.TorusGeometry(0.04, 0.009, 6, 12, Math.PI), W, -0.19, 0.64, 0, 0, Math.PI / 2, 0);
+    torso.add(drag);
+    // padded collar under the shoulder straps, and the IR strobe / time-code light
+    torso.add(mesh(new THREE.TorusGeometry(0.09, 0.026, 8, 18).rotateX(Math.PI / 2), G, 0.0, 0.645, 0));
+    torso.add(mesh(rbox(0.04, 0.02, 0.055, 0.006), accent, -0.02, 0.66, -0.15 * b));
+    if (s.heavy) {
+      for (const z of [-1, 1]) torso.add(mesh(rbox(0.16, 0.05, 0.13, 0.025), GH, 0.0, 0.64, z * 0.24 * b, z * 0.35, 0, 0)); // shoulder armor
+      torso.add(mesh(rbox(0.05, 0.13, 0.16, 0.015), G, 0.13, 0.04, 0)); // groin plate
+    }
   }
   // packs
   switch (s.pack) {
@@ -489,6 +533,27 @@ export function buildSoldier(s: SoldierStyle): Figure {
       }
       break;
     }
+    case 'shell': {
+      // riot-style helmet: white shell with a peaked brow, a clear amber face shield that
+      // shows the face behind it, a grey chin strap and a helmet camera
+      const dome = mesh(new THREE.SphereGeometry(0.13, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), H, -0.012, 0.012, 0);
+      dome.scale.set(1.1, 0.98, 1.04);
+      head.add(dome);
+      head.add(mesh(rbox(0.07, 0.016, 0.25, 0.006), H, 0.09, 0.02, 0)); // peaked brow rim
+      head.add(mesh(rbox(0.18, 0.03, 0.26, 0.012), H, -0.02, 0.012, 0)); // lower shell band
+      const shield = mesh(new THREE.SphereGeometry(0.15, 28, 10, Math.PI - 1.15, 2.3, Math.PI * 0.46, Math.PI * 0.36), faceShield, -0.008, 0.012, 0);
+      shield.scale.set(1.0, 1.0, 1.0);
+      head.add(shield);
+      head.add(mesh(rbox(0.02, 0.012, 0.2, 0.005), M.polymer, 0.135, -0.105, 0)); // shield lower lip
+      for (const z of [-1, 1]) {
+        head.add(mesh(rbox(0.045, 0.05, 0.02, 0.008), M.gunMetal, 0.03, 0.0, z * 0.142)); // visor pivots
+        head.add(limb(v3(0.03, -0.01, z * 0.12), v3(0.03, -0.11, z * 0.06), 0.006, 0.006, M.webbing)); // chin strap
+      }
+      head.add(mesh(rbox(0.16, 0.014, 0.03, 0.006), livery, -0.02, 0.124, 0)); // crest stripe
+      head.add(mesh(rbox(0.05, 0.03, 0.03, 0.01), M.gunMetal, -0.02, 0.05, 0.142)); // side camera
+      head.add(mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.006, 10).rotateZ(Math.PI / 2), accent, 0.006, 0.05, 0.142));
+      break;
+    }
     case 'cap':
       head.add(mesh(new THREE.SphereGeometry(0.104, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), H, -0.005, 0.03, 0));
       head.add(mesh(rbox(0.1, 0.008, 0.15, 0.004), H, 0.09, 0.035, 0)); // brim
@@ -646,6 +711,14 @@ export function buildSoldier(s: SoldierStyle): Figure {
     }
     // the hand: palm, four curled fingers closed around the grip or handguard, and a thumb
     hand(arm, Hn, dir, side === 1 ? v3(0, 1, 0) : v3(1, 0, 0), side, GL, s.fingerless ? SK : GL);
+    if (shell) {
+      // angular layered pauldron with a red edge
+      arm.add(mesh(rbox(0.19, 0.05, 0.14, 0.018), AR, S.x, S.y + 0.06, S.z + side * 0.03, side * 0.35, 0, 0));
+      arm.add(mesh(rbox(0.17, 0.04, 0.12, 0.016), AR, S.x, S.y + 0.005, S.z + side * 0.075, side * 0.75, 0, 0));
+      arm.add(mesh(rbox(0.172, 0.012, 0.02, 0.004), livery, S.x, S.y - 0.02, S.z + side * 0.125, side * 0.75, 0, 0));
+      arm.add(organic(S.clone().lerp(E, 0.3), S.clone().lerp(E, 0.78), armOut, { r: [[0, 0.08], [1, 0.07]], ex: 1.08, ez: 1.02, rings: 6, seg: 18 }, AR)); // upper arm plate
+      arm.add(organic(E.clone().lerp(Hn, 0.18), E.clone().lerp(Hn, 0.8), armOut, { r: [[0, 0.07], [1, 0.058]], ex: 0.95, ez: 1.12, rings: 6, seg: 18 }, AR)); // bracer
+    }
     if (s.heavy) {
       const pad = mesh(sph(0.08, 14, 10), GH, S.x, S.y + 0.03, S.z + side * 0.012);
       pad.scale.set(1.1, 0.62, 1.05);
@@ -685,15 +758,20 @@ export function buildSoldier(s: SoldierStyle): Figure {
   };
 }
 
-/** Kit looks: color schemes, headgear, packs and weapons per operative class. */
+/**
+ * Kit looks. The whole crew dresses as a modern military unit: tactical helmet, plate
+ * carrier with pouches, elbow and knee pads, camouflaged cargo trousers, combat boots,
+ * gloves and a long gun, in military greens with field wear. Kits differ by pattern,
+ * gear color, pack and weapon.
+ */
 export const KIT_LOOK: Record<string, Omit<SoldierStyle, 'accent'>> = {
-  // MultiCam special-operations operator: rolled sleeves, light carrier, NVG, sunglasses
+  // MultiCam, shotgun and breaching charges
   breacher: {
     uniform: 0x6e6a48,
     pants: 0x625e40,
-    plate: 0x8f7c58,
+    plate: 0x6c6a4a,
     helmet: 'fast',
-    helmetColor: 0xb4a888,
+    helmetColor: 0x8a8462,
     helmetCamo: 'mtp',
     pack: 'charges',
     weapon: 'shotgun',
@@ -702,50 +780,50 @@ export const KIT_LOOK: Record<string, Omit<SoldierStyle, 'accent'>> = {
     heavy: true,
     camo: 'mtp',
     plateCamo: 'mtp',
-    shirt: 0xa89874,
     shirtCamo: true,
-    rolled: true,
-    boots: 0x9c9078,
-    gloves: 0xb39c78,
+    boots: 0x7a6a52,
+    gloves: 0x4a4636,
     beard: true,
   },
+  // woodland pattern, suppressed carbine, hydration pack
   shade: {
-    uniform: 0x464c56,
-    pants: 0x3e434c,
-    plate: 0x50555e,
-    helmet: 'hood',
-    helmetColor: 0x3a3f48,
+    uniform: 0x4e5236,
+    pants: 0x4e5236,
+    plate: 0x4a5034,
+    helmet: 'fast',
+    helmetColor: 0x4a5034,
+    helmetCamo: 'woodland',
     pack: 'hydration',
-    weapon: 'smg',
+    weapon: 'carbine',
     hold: 'shoulder',
-    bulk: 0.96,
-    camo: 'urban',
-    shirt: 0x3a3e46,
-    gloves: 0x26282c,
+    bulk: 0.98,
+    camo: 'woodland',
+    shirtCamo: true,
+    boots: 0x3a3428,
+    gloves: 0x2c2e26,
   },
-  // olive field shirt over brown trousers, black plate carrier, leather boots, bare head
+  // olive drab pattern with a ranger-green carrier and the light machine gun
   gunner: {
     uniform: 0x5c6a48,
-    pants: 0x4a3f33,
-    plate: 0x2a2c2e,
-    helmet: 'none',
-    helmetColor: 0x2a2c2e,
+    pants: 0x5c6a48,
+    plate: 0x434a33,
+    helmet: 'fast',
+    helmetColor: 0x434a33,
+    helmetCamo: 'olive',
     pack: 'ammo',
     weapon: 'lmg',
     hold: 'hip',
     bulk: 1.18,
     furniture: 'black',
-    shirt: 0x5c6a48,
-    untucked: true,
-    rolled: true,
+    camo: 'olive',
+    shirtCamo: true,
     boots: 0x4a3a2c,
-    gloves: 0x1e1f21,
-    fingerless: true,
-    kneePad: 0x1c1d1f,
+    gloves: 0x2a2c24,
+    kneePad: 0x2e3326,
     tallBoots: true,
     beard: true,
   },
-  // green woodland camouflage head to toe, face mask, tan desert boots
+  // green woodland camouflage head to toe, face mask, carbine with the arc emitter
   tech: {
     uniform: 0x56603e,
     pants: 0x56603e,
@@ -754,41 +832,46 @@ export const KIT_LOOK: Record<string, Omit<SoldierStyle, 'accent'>> = {
     helmetColor: 0x4f5638,
     helmetCamo: 'forest',
     pack: 'antenna',
-    weapon: 'arcPistol',
-    hold: 'pistol',
+    weapon: 'carbine',
+    hold: 'shoulder',
     bulk: 1.04,
     furniture: 'fde',
     camo: 'forest',
     shirtCamo: true,
     plateCamo: 'forest',
-    boots: 0xb09a74,
+    boots: 0x8a7a5c,
     gloves: 0x2a2c2a,
-    kneePad: 0xa8987a,
+    kneePad: 0x6a6a50,
     tallBoots: true,
     mask: 0x4a5636,
   },
 };
 
+/**
+ * Enemy looks: a corporate security force in battle-worn white hard-shell armor over a
+ * black undersuit (an original design). Types differ by build, weapon and fittings.
+ */
 export const ENEMY_LOOK: Record<string, Omit<SoldierStyle, 'accent'>> = {
   guard: {
-    uniform: 0x2c3a58,
-    pants: 0x262f44,
-    plate: 0x3a4254,
-    helmet: 'cap',
-    helmetColor: 0x1e2638,
+    uniform: 0x17181b,
+    pants: 0x17181b,
+    plate: 0xe6e8eb,
+    helmet: 'shell',
+    helmetColor: 0xe6e8eb,
+    armor: 'shell',
     pack: 'radio',
     weapon: 'rifle',
     hold: 'shoulder',
     bulk: 1.02,
     enemy: true,
-    shirt: 0x2c3a58,
   },
   rusher: {
-    uniform: 0x2a2c32,
-    pants: 0x24262b,
-    plate: 0x30323a,
-    helmet: 'heavy',
-    helmetColor: 0x2e3036,
+    uniform: 0x17181b,
+    pants: 0x17181b,
+    plate: 0xe6e8eb,
+    helmet: 'shell',
+    helmetColor: 0xe6e8eb,
+    armor: 'shell',
     pack: 'none',
     weapon: 'baton',
     hold: 'onehand',
@@ -797,28 +880,25 @@ export const ENEMY_LOOK: Record<string, Omit<SoldierStyle, 'accent'>> = {
     enemy: true,
   },
   sniper: {
-    uniform: 0x4e5438,
-    pants: 0x464a32,
-    plate: 0x5a5a3e,
-    helmet: 'boonie',
-    helmetColor: 0x5a5a3c,
+    uniform: 0x17181b,
+    pants: 0x17181b,
+    plate: 0xe6e8eb,
+    helmet: 'shell',
+    helmetColor: 0xe6e8eb,
+    armor: 'shell',
     pack: 'radio',
     weapon: 'sniper',
     hold: 'shoulder',
     bulk: 0.98,
-    ghillie: true,
     enemy: true,
-    furniture: 'fde',
-    camo: 'woodland',
-    shirt: 0x4e5438,
-    beard: true,
   },
   shield: {
-    uniform: 0x22252c,
-    pants: 0x1e2126,
-    plate: 0x2a2d34,
-    helmet: 'heavy',
-    helmetColor: 0x2a2d34,
+    uniform: 0x17181b,
+    pants: 0x17181b,
+    plate: 0xe6e8eb,
+    helmet: 'shell',
+    helmetColor: 0xe6e8eb,
+    armor: 'shell',
     pack: 'none',
     weapon: 'pistol',
     hold: 'shield',

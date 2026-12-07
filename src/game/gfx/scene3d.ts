@@ -369,7 +369,7 @@ export class Renderer3D {
     this.scene.add(this.rain);
     const ringG = new THREE.RingGeometry(0.06, 0.09, 16);
     ringG.rotateX(-Math.PI / 2);
-    this.splashes = new THREE.InstancedMesh(ringG, new THREE.MeshBasicMaterial({ color: 0xb8c8e8, transparent: true, opacity: 0.1, depthWrite: false }), 80);
+    this.splashes = new THREE.InstancedMesh(ringG, new THREE.MeshBasicMaterial({ color: 0x8a98b0, transparent: true, opacity: 0.05, depthWrite: false }), 80);
     this.splashes.frustumCulled = false;
     this.scene.add(this.splashes);
     this.holes = new THREE.InstancedMesh(
@@ -487,10 +487,11 @@ export class Renderer3D {
       floor: new THREE.MeshStandardMaterial({ ...conc, color: 0x8b93a3, roughness: 1, metalness: 0.0, envMapIntensity: 0.8 }),
       out: new THREE.MeshStandardMaterial({ ...asph, color: 0x7c8494, roughness: 1, metalness: 0.0, envMapIntensity: 1.3 }),
       vault: new THREE.MeshStandardMaterial({ ...tread, color: 0x8d96a6, roughness: 1, metalness: 0.75, envMapIntensity: 1 }),
-      catwalk: new THREE.MeshStandardMaterial({ ...grate, color: 0x8892a2, roughness: 1, metalness: 0.7 }),
+      catwalk: new THREE.MeshStandardMaterial({ ...grate, color: 0xb4bcc8, roughness: 1, metalness: 0.55 }),
     };
     const floorG = { floor: new Geo(), out: new Geo(), vault: new Geo(), catwalk: new Geo() };
     const quay = new Geo();
+    const edge = new Geo(); // yellow safety edge where a walkway meets water or the map border
     const S = { floor: 4, out: 6, vault: 2, catwalk: 2 };
     let wx0 = 1e9, wy0 = 1e9, wx1 = -1, wy1 = -1;
     for (let y = 0; y < g.h; y++) {
@@ -513,8 +514,19 @@ export class Renderer3D {
         }
         if (t === T.OUT || t === T.PAD) k = 'out';
         else if (t === T.VAULT) k = 'vault';
-        else if (t === T.CATWALK) k = 'catwalk';
-        else k = 'floor';
+        else if (t === T.CATWALK) {
+          k = 'catwalk';
+          for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+            const n = at(x + dx, y + dy);
+            if (n !== T.WATER && n !== T.WALL) continue;
+            const e0 = 0.08;
+            const ax = dx === 1 ? x + 1 - e0 : x;
+            const ay = dy === 1 ? y + 1 - e0 : y;
+            const bx = dx === 0 ? x + 1 : ax + e0;
+            const by = dy === 0 ? y + 1 : ay + e0;
+            edge.quad([ax, 0.012, ay], [ax, 0.012, by], [bx, 0.012, by], [bx, 0.012, ay], [0, 1, 0], [[0, 0], [0, 1], [1, 1], [1, 0]]);
+          }
+        } else k = 'floor';
         const s = S[k];
         floorG[k].quad([x, 0, y], [x, 0, y + 1], [x + 1, 0, y + 1], [x + 1, 0, y], [0, 1, 0], [[x / s, -y / s], [x / s, -(y + 1) / s], [(x + 1) / s, -(y + 1) / s], [(x + 1) / s, -y / s]]);
       }
@@ -524,6 +536,11 @@ export class Renderer3D {
       const m = new THREE.Mesh(floorG[k].build(), mats[k]);
       m.receiveShadow = true;
       L.add(m);
+    }
+    if (edge.idx.length) {
+      const em = new THREE.Mesh(edge.build(), new THREE.MeshStandardMaterial({ color: 0xd8a420, roughness: 0.6, emissive: 0x2a1c00 }));
+      em.receiveShadow = true;
+      L.add(em);
     }
     if (quay.idx.length) {
       const qm = new THREE.Mesh(quay.build(), new THREE.MeshStandardMaterial({ ...TX.concrete(), color: 0x5a6272 }));
@@ -1502,7 +1519,7 @@ export class Renderer3D {
         this.splashXY[i * 2 + 1] = this.camY + (Math.random() - 0.5) * 18;
       }
       const k = 1 - this.splashLife[i] / 0.6;
-      const s = 0.4 + k * 1.6;
+      const s = 0.3 + k * 0.7; // small ripples, a few centimetres across
       m.makeScale(s, 1, s);
       m.setPosition(this.splashXY[i * 2], 0.02, this.splashXY[i * 2 + 1]);
       this.splashes.setMatrixAt(i, m);
