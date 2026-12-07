@@ -159,6 +159,31 @@ export function lineOfSight(g: Grid, x0: number, y0: number, x1: number, y1: num
   return true;
 }
 
+/** Number of distinct sight-blocking tiles crossed between two points (walls, closed gates, containers). */
+export function wallsBetween(g: Grid, x0: number, y0: number, x1: number, y1: number, s: TileState | null, cap = 3): number {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const dist = Math.max(Math.abs(dx), Math.abs(dy));
+  const n = Math.max(1, Math.ceil(dist / STEP));
+  let lastIdx = -1;
+  let walls = 0;
+  let inWall = false;
+  for (let i = 1; i < n; i++) {
+    const px = x0 + Math.trunc((dx * i) / n);
+    const py = y0 + Math.trunc((dy * i) / n);
+    const tx = Math.floor(px / ONE);
+    const ty = Math.floor(py / ONE);
+    const idx = ty * g.w + tx;
+    if (idx === lastIdx) continue;
+    lastIdx = idx;
+    const solid = blocksSight(g.get(tx, ty), idx, s);
+    // a thick wall (several tiles in a row) counts once per crossing
+    if (solid && !inWall && ++walls >= cap) return cap;
+    inWall = solid;
+  }
+  return walls;
+}
+
 export interface RayHit {
   dist: number; // fixed-point distance to the wall
   tx: number;

@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white" alt="Vite">
   <img src="https://img.shields.io/badge/Three.js-PBR%20%C2%B7%20contours%20%C2%B7%20rain-000000?logo=threedotjs&logoColor=white" alt="Three.js">
   <img src="https://img.shields.io/badge/Web%20Audio-128%20BPM%20synthesized-FFB020" alt="Web Audio">
-  <img src="https://img.shields.io/badge/tests-20%20passing-3DFF8A?logo=vitest&logoColor=white" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-22%20passing-3DFF8A?logo=vitest&logoColor=white" alt="Tests">
   <img src="https://img.shields.io/badge/simulation-deterministic%2060%20Hz-2EE6FF" alt="Deterministic">
   <img src="https://img.shields.io/badge/languages-EN%20%7C%20HU-A3FF4F" alt="EN | HU">
   <img src="https://img.shields.io/badge/offline-playable-8FA3C7" alt="Offline">
@@ -110,11 +110,11 @@ Aim assist (off / weak / normal / strong), auto-fire and left-handed mirroring a
 | **Handover** | Another one of you can take the loot an echo is carrying (from a sentinel, too). |
 | **Jump Cut** | Once in the final loop, you can take control of any living echo – your previous present becomes a sentinel. |
 | **Time Fracture** | Spend Chronite (from kills, pickups and combos) to slow enemy time to a quarter for 2 seconds; the music drops through a low-pass filter. |
-| **Alarm** | Triggered by cameras, drones, turrets or loud weapons. +12 s: lockdown gates, +16 s: reinforcements. The music switches to a distorted bass. |
+| **Alarm** | Triggered by cameras, drones, turrets or loud weapons. Gunfire carries 10 tiles in the open, half as far through one wall, a quarter through two, and not at all through three. Drones need a clear line of sight like everyone else. +12 s: lockdown gates, +16 s: reinforcements. The music switches to a distorted bass. |
 | **Kits** | **Breacher** (shotgun, breach charge, heavy loot) · **Shade** (silent SMG, Veil, fast interaction) · **Gunner** (LMG, Shield wall, suppression) · **Tech** (arc pistol with chain lightning, hacks cameras / turrets / gates) |
 | **Gadgets** | smoke grenade (breaks line of sight), decoy hologram, EMP, stim |
 | **Level** | cover (50%), breachable weak walls, glass, lockdown gates, laser gate + pressure plate, time-windowed helicopter (0:36–0:56), explosive barrels |
-| **Enemies** | Guard, Rusher, Sniper (laser aim), Shield (immune from the front), Drone, Turret, Camera – each with a state marker (`?` suspicious, `!` alert) and a vision cone |
+| **Enemies** | Guard, Rusher, Sniper (laser aim), Shield (immune from the front), Drone, Turret (its blast when destroyed hurts only enemies), Camera – each with a state marker (`?` suspicious, `!` alert) and a vision cone |
 
 ## Scoring
 
@@ -182,7 +182,7 @@ src/
 ```bash
 npm install
 npm run dev            # dev server
-npm test               # 20 tests: fixed point, scoring, replays, golden replays, procgen
+npm test               # 22 tests: fixed point, scoring, replays, golden replays, procgen, noise through walls
 npm run build          # type check + production build (dist/)
 npm run golden:update  # regenerate golden replay hashes (after an intentional balance change)
 

@@ -6,7 +6,7 @@ import {
 } from './fixed';
 import type { LevelDef } from './level';
 import {
-  Grid, T, blocksMove, circleHitsGrid, findPath, lineOfSight, rayToWall, type TileState,
+  Grid, T, blocksMove, circleHitsGrid, findPath, lineOfSight, rayToWall, wallsBetween, type TileState,
 } from './map';
 import {
   B, type Action, type Barrel, type Camera, type Charge, type Decoy, type Enemy, type EventType, type GadgetId,
@@ -798,7 +798,8 @@ export class World implements TileState {
     if (tr.hp <= 0) {
       tr.alive = false;
       this.ev('kill', by ? by.id : -1, tr.x, tr.y, tr.id);
-      this.explode(tr.x, tr.y, fx(1.5), 40, -1, false);
+      // the blast belongs to whoever destroyed it: it hurts enemies nearby, not the crew
+      this.explode(tr.x, tr.y, fx(1.5), 40, by ? by.id : -1, false);
     }
   }
 
@@ -1126,10 +1127,18 @@ export class World implements TileState {
   // =========================================================================
   // Alarm and noise
   // =========================================================================
+  /**
+   * A loud sound alerts guards within earshot. Walls muffle it: the full radius in the
+   * open, half through one wall, a quarter through two, nothing through three or more.
+   */
   private noise(x: number, y: number, _kind: string): void {
     for (const e of this.enemies) {
       if (!e.alive || e.type === 'drone') continue;
-      if (dist2(e.x, e.y, x, y) <= NOISE_R * NOISE_R) {
+      const d2 = dist2(e.x, e.y, x, y);
+      if (d2 > NOISE_R * NOISE_R) continue;
+      const walls = wallsBetween(this.grid, x, y, e.x, e.y, this);
+      const r = walls === 0 ? NOISE_R : walls === 1 ? NOISE_R >> 1 : walls === 2 ? NOISE_R >> 2 : 0;
+      if (d2 <= r * r) {
         this.raiseAlarm(x, y, 'noise');
         return;
       }
@@ -1711,7 +1720,8 @@ export class World implements TileState {
     let seen: Unit | null = null;
     for (const u of this.units) {
       if (!u.alive || u.extracted || u.veil > 0) continue;
-      if (dist2(u.x, u.y, e.x, e.y) <= r * r) {
+      // the drone's camera cannot see through walls or smoke
+      if (dist2(u.x, u.y, e.x, e.y) <= r * r && this.losClear(e.x, e.y, u.x, u.y)) {
         seen = u;
         break;
       }
