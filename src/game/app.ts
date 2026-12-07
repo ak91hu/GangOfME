@@ -95,6 +95,7 @@ export class App {
   start(): void {
     const q = new URLSearchParams(location.search);
     this.capture = q.has('capture');
+    this.r.adaptive = !this.capture;
     if (q.has('demo') || this.capture) this.startDemo();
     else if (q.has('r')) this.openReplayCode(q.get('r')!);
     else this.showMenu();

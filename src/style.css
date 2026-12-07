@@ -382,6 +382,51 @@ canvas#game.play { cursor: none; }
 
 .flashmsg { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: rgba(6, 9, 16, 0.9); box-shadow: inset 0 0 0 1px var(--present); color: var(--present); padding: 10px 18px; font-family: 'Chakra Petch'; z-index: 10; animation: stamp 0.3s both; clip-path: var(--angled); }
 
+/* --- material layer: frosted glass in brushed-gunmetal frames (matches the combat HUD) --------
+   Glass: the live 3D view blurred and dimmed behind a cool tint with a fine grain.
+   Frame: a 3 px gunmetal band (stretched noise reads as brushing) with a lit top bevel. */
+:root {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.055 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --brushed: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='120'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.003 0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.16 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23b)'/%3E%3C/svg%3E");
+  --gunmetal: var(--brushed), linear-gradient(180deg, #b4bcc8 0%, #747c88 14%, #4d545f 50%, #343a43 82%, #22262d 100%);
+  --glass: var(--grain), linear-gradient(165deg, rgba(36, 46, 62, 0.6) 0%, rgba(14, 19, 29, 0.74) 55%, rgba(8, 11, 18, 0.82) 100%);
+}
+.district, .brief-side, .cut-side, .module, .modal, .timeline, .craft-row, .settings, .replay, .credits, .anomaly, .bonuses, .menu, .results {
+  border: none;
+  border-radius: 3px;
+  background: var(--brackets), var(--glass);
+  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.6), 0 3px 8px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(20px) saturate(1.25) brightness(0.78);
+  -webkit-backdrop-filter: blur(20px) saturate(1.25) brightness(0.78);
+}
+.district::after, .brief-side::after, .cut-side::after, .module::after, .modal::after, .timeline::after, .craft-row::after, .settings::after, .replay::after, .credits::after, .anomaly::after, .bonuses::after, .menu::after, .results::after {
+  content: ''; position: absolute; inset: 0; padding: 3px; border-radius: inherit; pointer-events: none;
+  background: var(--gunmetal);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55);
+  opacity: 0.9;
+}
+/* machined buttons: brushed gunmetal plates with a lit top edge and a pressed shadow below */
+.btn, .chip { background: var(--brushed), linear-gradient(180deg, #48505b 0%, #2e343d 48%, #20252c 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -2px 0 rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(0, 0, 0, 0.55); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6); }
+.btn:hover:not(:disabled), .chip:hover:not(:disabled) { background: var(--brushed), linear-gradient(180deg, #56606c 0%, #353d48 48%, #252b33 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 -2px 0 var(--present), inset 0 0 0 1px rgba(46, 230, 255, 0.55); }
+.btn.ghost { background: var(--grain), rgba(12, 16, 24, 0.55); }
+.btn.primary { background: var(--brushed), linear-gradient(180deg, #a6f7ff 0%, #2ee6ff 42%, #12a9bf 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), inset 0 -2px 0 rgba(0, 60, 70, 0.5), 0 0 26px rgba(46, 230, 255, 0.35); text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4); }
+.btn.primary:hover:not(:disabled) { background: var(--brushed), linear-gradient(180deg, #d0fbff 0%, #55ecff 42%, #1cbdd4 100%); }
+.btn.danger { background: var(--brushed), linear-gradient(180deg, #8a2a36 0%, #5a1720 55%, #3a0e15 100%); box-shadow: inset 0 1px 0 rgba(255, 200, 205, 0.3), inset 0 -2px 0 rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 59, 78, 0.5); }
+.btn.chip.on, .chip.on { background: var(--brushed), linear-gradient(180deg, rgba(46, 230, 255, 0.3), rgba(10, 34, 44, 0.95)); box-shadow: inset 0 1px 0 rgba(200, 250, 255, 0.35), inset 0 0 0 1px var(--present), inset 0 -2px 0 var(--present); }
+.mi { background: var(--grain), linear-gradient(90deg, rgba(30, 40, 56, 0.8), rgba(12, 17, 26, 0.6)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(150, 170, 200, 0.16), inset 3px 0 0 #5d6672; }
+.mi.primary { background: var(--brushed), linear-gradient(90deg, #8ff4ff, #2ee6ff 40%, #14b1c7); }
+kbd { background: var(--brushed), linear-gradient(180deg, #59616d, #2c3139); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 0 0 1px rgba(0, 0, 0, 0.6), 0 2px 0 #05070c; }
+.demobar, .flashmsg, .overlay-play .controls { background: var(--brackets), var(--glass); backdrop-filter: blur(16px) saturate(1.2) brightness(0.8); -webkit-backdrop-filter: blur(16px) saturate(1.2) brightness(0.8); }
+/* crisp figures */
+.wallet, .total, .mi-idx, .mi-body b em, kbd, dl, .rating { font-variant-numeric: tabular-nums; }
+body { text-rendering: optimizeLegibility; }
+/* scanlines toned down: the film grade on the 3D view already carries the texture */
+.ui::before { background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.007) 0 1px, transparent 1px 3px); }
+
 /* accessibility modes */
 body.high-contrast { --stroke: rgba(170, 200, 250, 0.45); --stroke2: rgba(190, 215, 255, 0.7); --text2: #c4d2ee; --text3: #9fb0cc; }
 body.reduce-motion *, body.reduce-motion *::before { animation: none !important; transition: none !important; }

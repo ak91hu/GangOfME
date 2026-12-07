@@ -9,9 +9,9 @@ import BAL from '../core/balance.json';
 import { ONE } from '../core/fixed';
 import type { Raid } from '../core/raid';
 import type { SimEvent } from '../core/types';
-import { TGT, tkind, type World } from '../core/world';
+import { TGT, TICK, tkind, type World } from '../core/world';
 import type { Renderer3D as Renderer } from './gfx/scene3d';
-import { FONT, cassette, frostPanel, glass, glowText, keyBadge, label, liquidRing, mechCounter, metalPanel, pill, reel, rr, rubberButton, tickBar } from './gfx/ui2d';
+import { FONT, cassette, frostBackdrop, frostPanel, type Backdrop, glass, glowText, keyBadge, label, liquidRing, mechCounter, pill, reel, rr, rubberButton, tickBar } from './gfx/ui2d';
 import { clock, money, t } from './i18n';
 import type { Input } from './input';
 import { C, GLYPH, ROMAN, echoColor, hexA, unitColor } from './palette';
@@ -50,6 +50,10 @@ export class Hud {
   private lastX = 0; // present unit position last frame (reticle movement bloom)
   private lastY = 0;
   private bloom = 0;
+  private reticleId = -1;
+  private lastTick = 0;
+  private reticleSpeed = 0;
+  private backdrop: Backdrop | null = null;
 
   toast(text: string, color: string = C.text, big = false, life = 2.4): void {
     this.toasts.push({ text, color, life, big });
@@ -88,9 +92,11 @@ export class Hud {
 
     // world-anchored elements go first so panels sit on top of them
     this.drawWorldMarks(r, w, input);
-    if (opt.reticle && input.usingMouse) this.drawReticle(r, w, input);
+    if (opt.reticle && input.usingMouse) this.drawReticle(r, w, input, dt);
     this.drawOffscreen(r, w);
-    ctx.setTransform(r.dpr * ui, 0, 0, r.dpr * ui, 0, 0);
+    this.backdrop = frostBackdrop(r.canvas);
+    // panels ride on the helmet display: a few pixels of inertia (zero with reduced motion)
+    ctx.setTransform(r.dpr * ui, 0, 0, r.dpr * ui, r.dpr * r.hudSway.x, r.dpr * r.hudSway.y);
 
     const counterBottom = this.drawCounter(r, w, opt.prevEvents, pad, compact);
     const compassBottom = this.drawCompass(r, w, counterBottom + 8, compact);
@@ -159,7 +165,7 @@ export class Hud {
     const hh = compact ? 64 : 82 + lanes * 5;
     const x = (W - hw) / 2;
     const y = pad;
-    const inner = metalPanel(ctx, x, y, hw, hh, { r: 9, border: 5 });
+    const inner = frostPanel(ctx, this.backdrop, x, y, hw, hh, { cut: 11 });
     // reels on both sides
     const rr0 = compact ? 13 : 17;
     const progress = w.tick / w.loopTicks;
@@ -291,7 +297,7 @@ export class Hud {
     const x = pad;
     const y = compact ? 64 + pad + 8 : pad;
     if (touch && compact) return;
-    const inner = frostPanel(ctx, r.canvas, x, y, pw, ph, { accent: C.loot });
+    const inner = frostPanel(ctx, this.backdrop, x, y, pw, ph, { accent: C.loot });
     const ix = inner.x + 8;
     let yy = inner.y + 12;
     label(ctx, t('hud.expected'), ix, yy, 'rgba(255,215,130,0.85)', compact ? 9 : 10);
@@ -323,7 +329,7 @@ export class Hud {
     const pw = 300;
     const ph = 98;
     const x = pad;
-    const inner = frostPanel(ctx, r.canvas, x, y, pw, ph);
+    const inner = frostPanel(ctx, this.backdrop, x, y, pw, ph);
     const ix = inner.x + 8;
     const iw = inner.w - 16;
     const hpf = Math.max(0, p.hp / p.maxHp);
@@ -432,7 +438,7 @@ export class Hud {
     const ph = 98;
     const x = this.W - pad - pw;
     const y = this.H - pad - ph;
-    const inner = frostPanel(ctx, r.canvas, x, y, pw, ph);
+    const inner = frostPanel(ctx, this.backdrop, x, y, pw, ph);
     const ix = inner.x + 8;
     const right = inner.x + inner.w - 8;
     const ks = (BAL.kits as any)[p.kit] as { rate: number; spread: number; spinUp?: number };
@@ -667,8 +673,9 @@ export class Hud {
         hp: u.alive && !u.extracted ? Math.max(0, u.hp / u.maxHp) : 0,
         dim: !u.alive || u.extracted,
         portrait: portrait(u.kit)?.bust,
+        backdrop: this.backdrop,
       });
-      if (!isP && u.alive && !u.extracted && jumpable) input.chipRects.push({ x: x * this.ui, y: y * this.ui, w: cw * this.ui, h: ch * this.ui, loop: u.loop });
+      if (!isP && u.alive && !u.extracted && jumpable) input.chipRects.push({ x: x * this.ui + r.hudSway.x, y: y * this.ui + r.hudSway.y, w: cw * this.ui, h: ch * this.ui, loop: u.loop });
       y += ch + 6;
     }
     if (this.showJumpHint && jumpable && w.units.length > 1) {
@@ -729,7 +736,7 @@ export class Hud {
    * Subtle white reticle at the mouse. Its four ticks open up with the weapon's spread, while
    * moving and right after each shot (recoil), then settle; a faint line ties it to the shooter.
    */
-  private drawReticle(r: Renderer, w: World, input: Input): void {
+  private drawReticle(r: Renderer, w: World, input: Input, dt: number): void {
     const ctx = r.ctx;
     const p = w.present;
     if (!p || !p.alive || p.extracted) return;
@@ -737,12 +744,24 @@ export class Hud {
     const my = input.mouseY;
     const u = r.project(p.x / ONE, p.y / ONE, 1.0);
     const ks = (BAL.kits as any)[p.kit] as { rate: number; spread: number };
-    const moved = Math.hypot(p.x - this.lastX, p.y - this.lastY) / ONE;
-    this.lastX = p.x;
-    this.lastY = p.y;
+    // speed in m/s measured over sim ticks (positions only change on a 60 Hz tick, so at
+    // 144 Hz most frames see no move): same bloom at any frame rate; a jump to another body resets it
+    if (this.reticleId !== p.id || w.tick < this.lastTick) {
+      this.reticleSpeed = 0;
+    } else if (w.tick > this.lastTick) {
+      this.reticleSpeed = (Math.hypot(p.x - this.lastX, p.y - this.lastY) / ONE) * (TICK / (w.tick - this.lastTick));
+    }
+    if (this.reticleId !== p.id || w.tick !== this.lastTick) {
+      this.reticleId = p.id;
+      this.lastTick = w.tick;
+      this.lastX = p.x;
+      this.lastY = p.y;
+    }
+    const speed = this.reticleSpeed;
     const recoil = Math.max(0, Math.min(1, p.fireCd / (60000 / ks.rate)));
-    const target = Math.min(1, moved * 12) * 0.6 + recoil;
-    this.bloom += (target - this.bloom) * (target > this.bloom ? 0.6 : 0.12);
+    const target = Math.min(1, speed / BAL.move.speed) * 0.6 + recoil;
+    const rate = target > this.bloom ? 30 : 6; // open fast, settle slowly (per second)
+    this.bloom += (target - this.bloom) * (1 - Math.exp(-rate * dt));
     const gap = 4 + ks.spread * 0.7 + this.bloom * 9;
     ctx.save();
     ctx.setLineDash([3, 7]);

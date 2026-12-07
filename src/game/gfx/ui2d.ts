@@ -484,22 +484,37 @@ export function segBar(ctx: Ctx, x: number, y: number, w: number, h: number, n: 
  * Roster card: dark glass plate with the operative's 3D bust portrait in a colored
  * frame, loop numeral, kit name, status line and a health strip.
  */
-export function cassette(ctx: Ctx, x: number, y: number, w: number, h: number, opt: { color: string; numeral: string; glyph: string; name: string; status: string; statusColor: string; present: boolean; hp: number; dim: boolean; portrait?: CanvasImageSource | null }): void {
+export function cassette(ctx: Ctx, x: number, y: number, w: number, h: number, opt: { color: string; numeral: string; glyph: string; name: string; status: string; statusColor: string; present: boolean; hp: number; dim: boolean; portrait?: CanvasImageSource | null; backdrop?: Backdrop | null }): void {
   ctx.save();
   ctx.globalAlpha = opt.dim ? 0.55 : 1;
-  // plate
+  // plate: frosted glass over the 3D view, in a thin gunmetal rim (lit in the unit's color when present)
   ctx.shadowColor = opt.present ? hexA(opt.color, 0.55) : 'rgba(0,0,0,0.6)';
   ctx.shadowBlur = opt.present ? 18 : 10;
   ctx.shadowOffsetY = opt.present ? 0 : 3;
   rr(ctx, x, y, w, h, 6);
-  const bg = ctx.createLinearGradient(x, y, x + w, y + h);
-  bg.addColorStop(0, 'rgba(22,30,46,0.92)');
-  bg.addColorStop(1, 'rgba(7,10,18,0.92)');
-  ctx.fillStyle = bg;
+  ctx.fillStyle = 'rgba(8,11,16,0.55)';
   ctx.fill();
   ctx.shadowColor = 'transparent';
-  ctx.strokeStyle = opt.present ? opt.color : 'rgba(160,190,235,0.16)';
-  ctx.lineWidth = opt.present ? 1.5 : 1;
+  ctx.save();
+  rr(ctx, x, y, w, h, 6);
+  ctx.clip();
+  sampleBackdrop(ctx, opt.backdrop, x, y, w, h);
+  const bg = ctx.createLinearGradient(x, y, x + w * 0.3, y + h);
+  bg.addColorStop(0, opt.backdrop ? 'rgba(32,40,54,0.45)' : 'rgba(22,30,46,0.92)');
+  bg.addColorStop(1, opt.backdrop ? 'rgba(8,11,16,0.6)' : 'rgba(7,10,18,0.92)');
+  ctx.fillStyle = bg;
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+  rr(ctx, x + 0.75, y + 0.75, w - 1.5, h - 1.5, 6);
+  ctx.strokeStyle = opt.present ? opt.color : brushedMetal(ctx);
+  ctx.lineWidth = opt.present ? 1.5 : 2;
+  ctx.stroke();
+  const bev = ctx.createLinearGradient(0, y, 0, y + h);
+  bev.addColorStop(0, 'rgba(235,242,250,0.35)');
+  bev.addColorStop(0.35, 'rgba(235,242,250,0)');
+  ctx.strokeStyle = bev;
+  ctx.lineWidth = 1;
+  rr(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 6);
   ctx.stroke();
   // portrait frame
   const ps = h - 6;
@@ -611,12 +626,58 @@ function brushedMetal(ctx: Ctx): CanvasPattern | string {
   return brushed ?? '#5b626d';
 }
 
+/** A blurred, dimmed quarter-resolution copy of the 3D view that frosted plates sample from. */
+export interface Backdrop {
+  c: HTMLCanvasElement;
+  k: number; // backdrop pixels per device pixel
+}
+let backdropCanvas: HTMLCanvasElement | null = null;
 /**
- * HUD plate: frosted glass (a blurred, darkened copy of the 3D view behind it) inside a thin
- * brushed-gunmetal frame with a lit top bevel and chamfered corners. `src` is the WebGL canvas,
- * drawn in the same frame, so its pixels match the overlay one to one.
+ * Copy the WebGL canvas once per frame (it must be called in the same frame as the 3D render,
+ * before the browser presents it) into a small pre-blurred canvas. One cheap readback serves
+ * every plate, instead of a full-size blur per plate.
  */
-export function frostPanel(ctx: Ctx, src: HTMLCanvasElement | null, x: number, y: number, w: number, h: number, opt: { cut?: number; accent?: string; tint?: number } = {}): { x: number; y: number; w: number; h: number } {
+export function frostBackdrop(src: HTMLCanvasElement): Backdrop | null {
+  const k = 0.25;
+  const w = Math.max(1, Math.round(src.width * k));
+  const h = Math.max(1, Math.round(src.height * k));
+  backdropCanvas ??= document.createElement('canvas');
+  const c = backdropCanvas;
+  if (c.width !== w || c.height !== h) {
+    c.width = w;
+    c.height = h;
+  }
+  const g = c.getContext('2d');
+  if (!g) return null;
+  try {
+    g.filter = 'blur(2.5px) saturate(1.15) brightness(0.62)'; // ≈ 10 device px of blur
+    g.drawImage(src, 0, 0, w, h);
+    g.filter = 'none';
+  } catch {
+    return null;
+  }
+  return { c, k };
+}
+
+/** Paint the blurred backdrop under a rectangle (in the current transform); clip first. */
+function sampleBackdrop(ctx: Ctx, bd: Backdrop | null | undefined, x: number, y: number, w: number, h: number): void {
+  if (!bd) return;
+  const m = ctx.getTransform();
+  const dx = Math.floor(m.a * x + m.e);
+  const dy = Math.floor(m.d * y + m.f);
+  const dw = Math.ceil(m.a * w);
+  const dh = Math.ceil(m.d * h);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bd.c, dx * bd.k, dy * bd.k, dw * bd.k, dh * bd.k, dx, dy, dw, dh);
+  ctx.setTransform(m);
+}
+
+/**
+ * HUD plate: frosted glass (the blurred backdrop of the 3D view behind it) inside a thin
+ * brushed-gunmetal frame with a lit top bevel and chamfered corners.
+ */
+export function frostPanel(ctx: Ctx, bd: Backdrop | null, x: number, y: number, w: number, h: number, opt: { cut?: number; accent?: string; tint?: number } = {}): { x: number; y: number; w: number; h: number } {
   const c = opt.cut ?? 10;
   const acc = opt.accent ?? '#2ee6ff';
   ctx.save();
@@ -632,22 +693,7 @@ export function frostPanel(ctx: Ctx, src: HTMLCanvasElement | null, x: number, y
   ctx.save();
   angled(ctx, x, y, w, h, c);
   ctx.clip();
-  if (src && 'filter' in ctx) {
-    const m = ctx.getTransform();
-    const dx = Math.floor(m.a * x + m.e) - 12;
-    const dy = Math.floor(m.d * y + m.f) - 12;
-    const dw = Math.ceil(m.a * w) + 24;
-    const dh = Math.ceil(m.d * h) + 24;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.filter = 'blur(9px) saturate(1.15) brightness(0.62)';
-    try {
-      ctx.drawImage(src, dx, dy, dw, dh, dx, dy, dw, dh);
-    } catch {
-      /* canvas not readable this frame: plain glass */
-    }
-    ctx.filter = 'none';
-    ctx.setTransform(m);
-  }
+  sampleBackdrop(ctx, bd, x, y, w, h);
   const tint = ctx.createLinearGradient(x, y, x, y + h);
   tint.addColorStop(0, `rgba(30,38,50,${(opt.tint ?? 0.42) * 0.9})`);
   tint.addColorStop(1, `rgba(8,11,16,${(opt.tint ?? 0.42) + 0.12})`);

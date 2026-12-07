@@ -200,6 +200,10 @@ export class Renderer3D {
   private bloom!: UnrealBloomPass;
   private post!: ShaderPass;
   private scenePass!: ContourPass;
+  private ftEma = 1 / 60; // smoothed frame time (s)
+  private slowFor = 0; // how long frames have been too slow (s)
+  private dprCap = 2;
+  private ao = 0.9;
   private rimLight!: THREE.DirectionalLight;
   private hazeLights: HazeLight[] = [];
   W = 0;
@@ -215,6 +219,10 @@ export class Renderer3D {
   hurt = 0;
   rewind = 0;
   private camX = 0;
+  private prevCamX = 0;
+  private prevCamY = 0;
+  /** Offset (CSS px) the HUD plates drift by: helmet-display inertia. */
+  readonly hudSway = { x: 0, y: 0 };
   private camY = 0;
   private camInit = false;
   private shake = new THREE.Vector3();
@@ -421,8 +429,29 @@ export class Renderer3D {
     p[i * 6 + 5] = z + 0.08;
   }
 
+  /**
+   * Adaptive quality: when frames stay slower than ~42 fps for 3 s, step down once per
+   * episode: first the render resolution (2 → 1.5 → 1 device pixels per CSS pixel), then
+   * ambient occlusion. Never steps back up within a session, so it cannot oscillate.
+   */
+  /** Off for the deterministic capture script (its frame times are synthetic). */
+  adaptive = true;
+  private adaptQuality(dt: number): void {
+    if (dt <= 0 || !this.adaptive) return;
+    this.ftEma += (dt - this.ftEma) * 0.05;
+    this.slowFor = this.ftEma > 1 / 42 ? this.slowFor + dt : 0;
+    if (this.slowFor < 3) return;
+    this.slowFor = 0;
+    this.ftEma = 1 / 60;
+    // step down from the resolution in use (a 1x screen goes straight to dropping AO)
+    if (this.dpr > 1) {
+      this.dprCap = this.dpr > 1.5 ? 1.5 : 1;
+      this.resize();
+    } else if (this.ao > 0) this.ao = 0;
+  }
+
   resize(): void {
-    this.dpr = Math.min(profile.settings.textSize >= 0 ? 2 : 1, window.devicePixelRatio || 1);
+    this.dpr = Math.min(this.dprCap, window.devicePixelRatio || 1);
     this.W = window.innerWidth;
     this.H = window.innerHeight;
     this.gl.setPixelRatio(this.dpr);
@@ -1024,6 +1053,7 @@ export class Renderer3D {
   // --- per-frame sync -------------------------------------------------------------------------------
   draw(w: World, dt: number, opt: { aimX: number; aimY: number; lead: boolean; prevEvents?: SimEvent[]; showCones: boolean; reduceMotion: boolean; focus?: { x: number; y: number } | null }): void {
     this.time += dt;
+    this.adaptQuality(dt);
     // a new world (new loop, new level, or the menu backdrop) always gets fresh entity views:
     // reusing views across worlds would map a new unit onto a stale figure (e.g. one left in
     // its death pose)
@@ -1077,6 +1107,17 @@ export class Renderer3D {
     const a = this.project(this.camX, this.camY, 0);
     const b = this.project(this.camX + 1, this.camY, 0);
     this.scale = Math.max(8, b.x - a.x);
+    // HUD inertia: the plates lag a few pixels behind fast camera moves and shake, like a
+    // display riding on the helmet, then settle back
+    const vx = dt > 0 ? (this.camX - this.prevCamX) / dt : 0;
+    const vy = dt > 0 ? (this.camY - this.prevCamY) / dt : 0;
+    this.prevCamX = this.camX;
+    this.prevCamY = this.camY;
+    const sx = opt.reduceMotion ? 0 : Math.max(-3, Math.min(3, -vx * this.scale * 0.006 - this.shake.x * this.scale * 0.4));
+    const sy = opt.reduceMotion ? 0 : Math.max(-3, Math.min(3, -vy * this.scale * 0.006 - this.shake.z * this.scale * 0.4));
+    const ks = 1 - Math.exp(-dt * 10);
+    this.hudSway.x += (sx - this.hudSway.x) * ks;
+    this.hudSway.y += (sy - this.hudSway.y) * ks;
     // shadow camera follows the view
     this.moon.position.set(this.camX - 16, 24, this.camY + 12); // key light from the front-left: lit, camera-facing sides
     this.moon.target.position.set(this.camX, 0, this.camY);
@@ -1117,14 +1158,16 @@ export class Renderer3D {
       h.x = l.position.x;
       h.y = Math.min(l.position.y, 2.2);
       h.z = l.position.z;
-      h.k = (l.intensity / 10) * scale;
+      // explosions (900) and the self-save flash (200) would white out the whole smoke layer:
+      // the haze only takes up to lamp strength from any one light
+      h.k = Math.min(l.intensity / 10, 3) * scale;
       h.color.copy(l.color);
       n++;
     };
     for (const l of this.lampPool) push(l, 1);
     for (const p of this.fxPool) push(p.l, 0.6);
     hl.length = n;
-    this.scenePass.setFrame(this.time, this.scale * this.dpr, w.mods.has('fog') ? 0.4 : 0.2, 0.9, hl);
+    this.scenePass.setFrame(this.time, this.scale * this.dpr, w.mods.has('fog') ? 0.4 : 0.2, this.ao, hl);
     this.composer.render(dt);
 
     // 2D overlay: markers, numbers, ghosts
@@ -2187,6 +2230,10 @@ export class Renderer3D {
     const fog = this.scene.fog;
     this.scene.fog = null;
     const savedLamps = this.lampPool.map((l) => l.intensity);
+    // the moon and rim light follow the play camera: from straight above they only put
+    // specular glare on water and puddles, so the even snapshot lights replace them
+    this.moon.visible = false;
+    this.rimLight.visible = false;
     const amb = new THREE.AmbientLight(0x9ab0d8, 1.6);
     const key = new THREE.DirectionalLight(0xfff2e0, 2.6);
     key.position.set(g.w * 0.3, 40, g.h * 0.2);
@@ -2207,6 +2254,8 @@ export class Renderer3D {
     out.height = outH;
     out.getContext('2d')!.drawImage(this.canvas, 0, 0, outW, outH);
     this.scene.remove(amb, key, key.target);
+    this.moon.visible = true;
+    this.rimLight.visible = true;
     this.entGroup.visible = true;
     this.scene.fog = fog;
     this.lampPool.forEach((l, i) => (l.intensity = savedLamps[i]));

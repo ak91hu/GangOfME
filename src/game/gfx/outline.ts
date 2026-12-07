@@ -133,12 +133,15 @@ const SceneShader = {
           if (L4.w <= 0.0) continue;
           vec3 lo = L4.xyz - ro;
           float tc = dot(lo, rd);
-          float h = sqrt(max(dot(lo, lo) - tc * tc, 0.0)) + 0.35;
+          float h = sqrt(max(dot(lo, lo) - tc * tc, 0.0)) + 0.5;
           // keep the glow local to the fixture (a soft shaft, not a wash over the whole frame)
           float I = (atan((L - tc) / h) - atan((tIn - tc) / h)) / h * exp(-h * h / 3.0);
           scat += uLightCol[i] * L4.w * I;
         }
-        col.rgb += scat * smokeK * uHaze * 1.6;
+        // soft-knee compression: the core of a glow saturates near 1 instead of clipping to a
+        // white disc, while the faint falloff (which carries the shape of the shaft) stays linear
+        vec3 s = scat * smokeK * uHaze * 1.6;
+        col.rgb += s / (1.0 + max(max(s.r, s.g), s.b));
       }
       gl_FragColor = col;
     }`,
@@ -194,7 +197,9 @@ export class ContourPass extends Pass {
   render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget): void {
     const u = this.mat.uniforms;
     u.tDiffuse.value = readBuffer.texture;
-    u.tDepth.value = this.depth;
+    // the composer ping-pongs between two targets, each with its own depth texture: read
+    // the one the RenderPass just drew into, not always the first
+    u.tDepth.value = readBuffer.depthTexture ?? this.depth;
     u.uNear.value = this.camera.near;
     u.uFar.value = this.camera.far;
     u.uInvProj.value.copy(this.camera.projectionMatrixInverse);
