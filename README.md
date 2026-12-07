@@ -12,7 +12,7 @@
   <a href="https://github.com/ak91hu/GangOfME/actions/workflows/pages.yml"><img src="https://github.com/ak91hu/GangOfME/actions/workflows/pages.yml/badge.svg" alt="Pages"></a>
   <img src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
   <img src="https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white" alt="Vite">
-  <img src="https://img.shields.io/badge/Three.js-PBR%20%C2%B7%20contours%20%C2%B7%20rain-000000?logo=threedotjs&logoColor=white" alt="Three.js">
+  <img src="https://img.shields.io/badge/Three.js-PBR%20%C2%B7%20volumetric%20smoke%20%C2%B7%20film%20look-000000?logo=threedotjs&logoColor=white" alt="Three.js">
   <img src="https://img.shields.io/badge/Web%20Audio-128%20BPM%20synthesized-FFB020" alt="Web Audio">
   <img src="https://img.shields.io/badge/tests-22%20passing-3DFF8A?logo=vitest&logoColor=white" alt="Tests">
   <img src="https://img.shields.io/badge/simulation-deterministic%2060%20Hz-2EE6FF" alt="Deterministic">
@@ -62,7 +62,7 @@
 
 ## Screenshots
 
-Rainy neon-noir 3D, built entirely in code: wet asphalt with mirror-like puddles, sodium street lamps, painted block walls with pipe runs, conduit, junction boxes, extinguishers and signage indoors, corrugated siding with downspouts, meters and AC units outside, concrete jersey barriers, steel-cornered crates, wrapped pallets and workbenches as cover, shipping containers with corner castings, locking bars and stencils, and rotating red beacons once the alarm goes off. Steel catwalks along the quay are light galvanized grating with a yellow safety edge toward the water. The crew dresses as one modern military unit: tactical helmet, plate carrier with pouches, elbow and knee pads, camouflaged cargo trousers, combat boots, gloves and a long gun, in field-worn military greens. The kits differ in pattern, gear and weapon:
+Rainy neon-noir 3D, built entirely in code: wet asphalt with mirror-like puddles, sodium street lamps, painted block walls with pipe runs, conduit, junction boxes, extinguishers and signage indoors, corrugated siding with downspouts, meters and AC units outside, concrete jersey barriers, steel-cornered crates, wrapped pallets and workbenches as cover, shipping containers with corner castings, locking bars and stencils, and rotating red beacons once the alarm goes off. The image is graded like 35 mm film: low-lying smoke drifts across the floor and glows in shafts around lamps and muzzle flashes, ambient occlusion grounds every figure and prop, an overhead bay light rims heads and shoulders from behind, and a teal-and-amber grade, lens vignette, edge fringing and 24 fps film grain finish the frame. Steel catwalks along the quay are light galvanized grating with a yellow safety edge toward the water. The crew dresses as one modern military unit: tactical helmet, plate carrier with pouches, elbow and knee pads, camouflaged cargo trousers, combat boots, gloves and a long gun, in field-worn military greens. The kits differ in pattern, gear and weapon:
 
 - **Breacher:** MultiCam, a heavy carrier with breaching charges and a pump shotgun.
 - **Shade:** woodland pattern, a hydration pack and a suppressed carbine.
@@ -158,7 +158,7 @@ src/
 ├─ game/                 browser client
 │  ├─ gfx/scene3d.ts     Three.js: perspective 58° top-down camera, level geometry from the grid, PBR + shadows, light bloom,
 │  │                     ACES tone mapping, rain, alarm beacons, ray-cast vision cones, VFX, VHS rewind / fracture post shader
-│  ├─ gfx/outline.ts     depth-based contour pass: crisp dark silhouettes around soldiers, cover and wall edges
+│  ├─ gfx/outline.ts     depth-based scene pass: ambient occlusion, soft contours, low-lying volumetric smoke lit by lamps and gunfire
 │  ├─ gfx/soldier.ts     procedural soldiers: camouflage uniforms, plate carriers and pouches, white hard-shell security armor, helmets, IK arms
 │  ├─ gfx/face.ts        seeded procedural faces (skin, eyes, brows, nose, lips, stubble / beard, scars, balaclava)
 │  ├─ gfx/weapons.ts     procedural firearms from real parts (carbine, SMG, shotgun, LMG, pistol, sniper rifle, baton)

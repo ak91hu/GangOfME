@@ -18,7 +18,7 @@ import type { World } from '../../core/world';
 import { C, GLYPH, ROMAN, echoColor, hexA, unitColor } from '../palette';
 import { profile } from '../save';
 import * as MD from './models';
-import { ContourPass } from './outline';
+import { ContourPass, type HazeLight } from './outline';
 import { buildCover, buildWallDressing, containerDetail } from './props';
 import * as TX from './textures';
 
@@ -134,10 +134,11 @@ const PostShader = {
     uAlarm: { value: 0 },
     uHurt: { value: 0 },
     uGrain: { value: 0.05 },
+    uFreeze: { value: 0 },
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uTime, uRewind, uFracture, uFlash, uAlarm, uHurt, uGrain;
+    uniform sampler2D tDiffuse; uniform float uTime, uRewind, uFracture, uFlash, uAlarm, uHurt, uGrain, uFreeze;
     varying vec2 vUv;
     float rnd(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
     void main(){
@@ -149,7 +150,7 @@ const PostShader = {
         uv.y = fract(uv.y + uTime * 0.6 * uRewind);
       }
       vec2 c = uv - 0.5;
-      float ca = uRewind * 0.012 + uFracture * 0.004;
+      float ca = 0.0035 * dot(c, c) * 4.0 + uRewind * 0.012 + uFracture * 0.004; // lens fringe toward the edges
       vec3 col;
       col.r = texture2D(tDiffuse, uv + c * ca).r;
       col.g = texture2D(tDiffuse, uv).g;
@@ -165,11 +166,22 @@ const PostShader = {
         float bar = smoothstep(0.0, 0.02, abs(fract(uv.y * 3.0 - uTime * 2.0) - 0.5) - 0.46);
         col += bar * 0.15 * uRewind;
       }
+      // film grade: teal shadows, warm highlights, gentle S-curve, slightly lifted blacks
+      float lg = dot(col, vec3(0.299, 0.587, 0.114));
+      col *= mix(vec3(0.9, 1.0, 1.08), vec3(1.06, 1.0, 0.92), smoothstep(0.05, 0.6, lg));
+      col = clamp(col, 0.0, 1.0);
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
+      col = col * 0.97 + 0.012;
       float d = length(c);
-      col *= 1.0 - smoothstep(0.55, 1.0, d) * 0.3; // light vignette
+      col *= 1.0 - smoothstep(0.4, 1.0, d) * 0.45; // lens vignette
       col += vec3(1.0, 0.1, 0.15) * smoothstep(0.35, 0.8, d) * uAlarm;
       col += vec3(1.0, 0.0, 0.05) * smoothstep(0.3, 0.75, d) * uHurt;
-      col += (rnd(uv * vec2(1931.0, 1171.0) + fract(uTime)) - 0.5) * uGrain; // film grain
+      // 35 mm grain: clumped at two scales, new pattern each film frame (24 fps), strongest in mid-tones
+      float ft = uFreeze > 0.5 ? 0.0 : floor(uTime * 24.0);
+      vec2 gp = gl_FragCoord.xy;
+      float gn = rnd(floor(gp / 1.5) + ft * vec2(17.13, 5.71)) + 0.6 * rnd(floor(gp / 3.0) + ft * vec2(3.7, 11.3)) - 0.8;
+      float gl = dot(col, vec3(0.299, 0.587, 0.114));
+      col += gn * uGrain * (0.5 + 1.6 * gl * (1.0 - gl)) * vec3(1.0, 0.97, 1.04);
       col = mix(col, vec3(1.0), uFlash);
       gl_FragColor = vec4(col, 1.0);
     }`,
@@ -187,6 +199,9 @@ export class Renderer3D {
   private composer!: EffectComposer;
   private bloom!: UnrealBloomPass;
   private post!: ShaderPass;
+  private scenePass!: ContourPass;
+  private rimLight!: THREE.DirectionalLight;
+  private hazeLights: HazeLight[] = [];
   W = 0;
   H = 0;
   dpr = 1;
@@ -290,7 +305,8 @@ export class Renderer3D {
     rt.depthTexture = new THREE.DepthTexture(1, 1);
     this.composer = new EffectComposer(this.gl, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.composer.addPass(new ContourPass(this.camera));
+    this.scenePass = new ContourPass(this.camera, rt.depthTexture);
+    this.composer.addPass(this.scenePass);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.35, 0.9);
     this.composer.addPass(this.bloom);
     this.post = new ShaderPass(PostShader);
@@ -325,7 +341,7 @@ export class Renderer3D {
     this.moon = new THREE.DirectionalLight(0xf2f0ff, 2.4);
     this.moon.position.set(-16, 24, 12);
     this.moon.castShadow = true;
-    this.moon.shadow.mapSize.set(2048, 2048);
+    this.moon.shadow.mapSize.set(3072, 3072);
     const sc = this.moon.shadow.camera;
     sc.left = -26;
     sc.right = 26;
@@ -336,6 +352,9 @@ export class Renderer3D {
     this.moon.shadow.bias = -0.0005;
     this.moon.shadow.normalBias = 0.03;
     this.scene.add(this.moon, this.moon.target);
+    // overhead bay light from behind the subjects: a cool rim along heads, shoulders and weapons
+    this.rimLight = new THREE.DirectionalLight(0xdce8ff, 1.3);
+    this.scene.add(this.rimLight, this.rimLight.target);
     for (let i = 0; i < 8; i++) {
       const l = new THREE.PointLight(0xffa64a, 0, 14, 1.6);
       this.lampPool.push(l);
@@ -1062,6 +1081,10 @@ export class Renderer3D {
     this.moon.position.set(this.camX - 16, 24, this.camY + 12); // key light from the front-left: lit, camera-facing sides
     this.moon.target.position.set(this.camX, 0, this.camY);
     this.moon.target.updateMatrixWorld();
+    // low and behind: grazes the backs of figures; a steeper angle would mirror into the camera off flat tops
+    this.rimLight.position.set(this.camX + 6, 9, this.camY - 26);
+    this.rimLight.target.position.set(this.camX, 0, this.camY);
+    this.rimLight.target.updateMatrixWorld();
 
     this.syncLights(w, dt);
     this.syncStatics(w, dt);
@@ -1083,7 +1106,25 @@ export class Renderer3D {
     pu.uAlarm.value = w.alarmTick >= 0 ? (0.035 + 0.03 * Math.sin(this.time * 6)) * (profile.settings.reduceFlash ? 0.4 : 1) : 0;
     pu.uHurt.value = this.hurt;
     this.hurt = Math.max(0, this.hurt - dt * 2);
-    pu.uGrain.value = 0.0; // no film grain: keep the image clean
+    pu.uGrain.value = profile.settings.reduceFlash ? 0.025 : 0.04; // 35 mm film grain
+    pu.uFreeze.value = opt.reduceMotion ? 1 : 0;
+    // smoke lit by the lamps and the gunfire lights
+    let n = 0;
+    const hl = this.hazeLights;
+    const push = (l: THREE.PointLight, scale: number) => {
+      if (l.intensity <= 0.01) return;
+      const h = (hl[n] ??= { x: 0, y: 0, z: 0, k: 0, color: new THREE.Color() });
+      h.x = l.position.x;
+      h.y = Math.min(l.position.y, 2.2);
+      h.z = l.position.z;
+      h.k = (l.intensity / 10) * scale;
+      h.color.copy(l.color);
+      n++;
+    };
+    for (const l of this.lampPool) push(l, 1);
+    for (const p of this.fxPool) push(p.l, 0.6);
+    hl.length = n;
+    this.scenePass.setFrame(this.time, this.scale * this.dpr, w.mods.has('fog') ? 0.4 : 0.2, 0.9, hl);
     this.composer.render(dt);
 
     // 2D overlay: markers, numbers, ghosts
