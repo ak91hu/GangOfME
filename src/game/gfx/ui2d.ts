@@ -576,3 +576,167 @@ export function glowText(ctx: Ctx, text: string, x: number, y: number, color: st
   ctx.fillText(text, x, y);
   ctx.restore();
 }
+
+// --- combat HUD kit: brushed gunmetal frames around frosted glass -----------------------------
+
+let brushed: CanvasPattern | null = null;
+/** Brushed gunmetal: fine horizontal streaks over a cool grey (cached pattern). */
+function brushedMetal(ctx: Ctx): CanvasPattern | string {
+  if (brushed) return brushed;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#5b626d';
+  g.fillRect(0, 0, 256, 64);
+  let s = 7;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 420; i++) {
+    const y = rnd() * 64;
+    const l = 20 + rnd() * 140;
+    const x = rnd() * 256;
+    const v = rnd();
+    g.strokeStyle = v > 0.5 ? `rgba(230,236,245,${0.05 + rnd() * 0.12})` : `rgba(10,12,16,${0.06 + rnd() * 0.14})`;
+    g.lineWidth = 0.6 + rnd() * 0.8;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + l, y + (rnd() - 0.5) * 0.6);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(x - 256, y);
+    g.lineTo(x - 256 + l, y);
+    g.stroke();
+  }
+  brushed = ctx.createPattern(c, 'repeat');
+  return brushed ?? '#5b626d';
+}
+
+/**
+ * HUD plate: frosted glass (a blurred, darkened copy of the 3D view behind it) inside a thin
+ * brushed-gunmetal frame with a lit top bevel and chamfered corners. `src` is the WebGL canvas,
+ * drawn in the same frame, so its pixels match the overlay one to one.
+ */
+export function frostPanel(ctx: Ctx, src: HTMLCanvasElement | null, x: number, y: number, w: number, h: number, opt: { cut?: number; accent?: string; tint?: number } = {}): { x: number; y: number; w: number; h: number } {
+  const c = opt.cut ?? 10;
+  const acc = opt.accent ?? '#2ee6ff';
+  ctx.save();
+  // drop shadow
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 5;
+  angled(ctx, x, y, w, h, c);
+  ctx.fillStyle = 'rgba(8,11,16,0.5)';
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  // frosted backdrop
+  ctx.save();
+  angled(ctx, x, y, w, h, c);
+  ctx.clip();
+  if (src && 'filter' in ctx) {
+    const m = ctx.getTransform();
+    const dx = Math.floor(m.a * x + m.e) - 12;
+    const dy = Math.floor(m.d * y + m.f) - 12;
+    const dw = Math.ceil(m.a * w) + 24;
+    const dh = Math.ceil(m.d * h) + 24;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.filter = 'blur(9px) saturate(1.15) brightness(0.62)';
+    try {
+      ctx.drawImage(src, dx, dy, dw, dh, dx, dy, dw, dh);
+    } catch {
+      /* canvas not readable this frame: plain glass */
+    }
+    ctx.filter = 'none';
+    ctx.setTransform(m);
+  }
+  const tint = ctx.createLinearGradient(x, y, x, y + h);
+  tint.addColorStop(0, `rgba(30,38,50,${(opt.tint ?? 0.42) * 0.9})`);
+  tint.addColorStop(1, `rgba(8,11,16,${(opt.tint ?? 0.42) + 0.12})`);
+  ctx.fillStyle = tint;
+  ctx.fillRect(x, y, w, h);
+  // glass sheen: a soft diagonal highlight in the upper third
+  const sh = ctx.createLinearGradient(x, y, x + w * 0.35, y + h * 0.9);
+  sh.addColorStop(0, 'rgba(255,255,255,0.09)');
+  sh.addColorStop(0.45, 'rgba(255,255,255,0.015)');
+  sh.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sh;
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+  // gunmetal frame: brushed band, lit upper bevel, dark lower bevel
+  ctx.lineJoin = 'miter';
+  ctx.strokeStyle = brushedMetal(ctx);
+  ctx.lineWidth = 3;
+  angled(ctx, x + 1.5, y + 1.5, w - 3, h - 3, c);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+  const bev = ctx.createLinearGradient(0, y, 0, y + h);
+  bev.addColorStop(0, 'rgba(235,242,250,0.55)');
+  bev.addColorStop(0.3, 'rgba(235,242,250,0.08)');
+  bev.addColorStop(1, 'rgba(0,0,0,0.6)');
+  ctx.strokeStyle = bev;
+  angled(ctx, x + 0.5, y + 0.5, w - 1, h - 1, c);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+  angled(ctx, x + 3.5, y + 3.5, w - 7, h - 7, Math.max(2, c - 3));
+  ctx.stroke();
+  // accent: a short lit notch on the top edge
+  ctx.strokeStyle = acc;
+  ctx.shadowColor = acc;
+  ctx.shadowBlur = 6;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x + c + 8, y + 1);
+  ctx.lineTo(x + c + 30, y + 1);
+  ctx.stroke();
+  ctx.restore();
+  return { x: x + 6, y: y + 6, w: w - 12, h: h - 12 };
+}
+
+/**
+ * Status bar made of thin ticks: lit ticks glow in the given color, a fading "damage trail"
+ * shows what was just lost, and the rest stay as dark engraved slots.
+ */
+export function tickBar(ctx: Ctx, x: number, y: number, w: number, h: number, n: number, frac: number, color: string, trail = frac): void {
+  const gap = 2;
+  const tw = (w - gap * (n - 1)) / n;
+  ctx.save();
+  for (let i = 0; i < n; i++) {
+    const tx = x + i * (tw + gap);
+    const lit = Math.max(0, Math.min(1, frac * n - i));
+    const tr = Math.max(0, Math.min(1, trail * n - i));
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(tx, y, tw, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.fillRect(tx, y, tw, 1);
+    if (tr > lit) {
+      ctx.fillStyle = 'rgba(255,240,230,0.55)';
+      ctx.fillRect(tx + tw * lit, y, tw * (tr - lit), h);
+    }
+    if (lit > 0) {
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 7;
+      ctx.fillStyle = color;
+      ctx.fillRect(tx, y, tw * lit, h);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(tx, y, tw * lit, 1);
+    }
+  }
+  ctx.restore();
+}
+
+/** Small engraved key badge (e.g. "Q", "SHIFT") for quick-slots. */
+export function keyBadge(ctx: Ctx, text: string, x: number, y: number, color = 'rgba(220,230,245,0.85)'): void {
+  ctx.save();
+  ctx.font = `700 9px ${FONT.mono}`;
+  const w = Math.max(14, ctx.measureText(text).width + 8);
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  rr(ctx, x, y, w, 13, 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(200,210,225,0.35)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.fillText(text, x + w / 2, y + 10);
+  ctx.restore();
+}
