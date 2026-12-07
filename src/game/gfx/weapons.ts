@@ -3,7 +3,7 @@
 // Local space: +X toward the muzzle, +Y up, +Z to the right; the firing hand's grip is
 // at the origin. Each builder returns the support-hand position and the muzzle point.
 import * as THREE from 'three';
-import { M, extrude, glow, mesh, rbox, tubeX } from './common';
+import { M, extrude, glow, limb, mesh, rbox, tubeX } from './common';
 
 export type WeaponKind = 'carbine' | 'smg' | 'shotgun' | 'lmg' | 'pistol' | 'arcPistol' | 'sniper' | 'baton' | 'rifle';
 
@@ -34,10 +34,16 @@ function triggerGuard(g: THREE.Group, x: number, y: number): void {
   g.add(mesh(new THREE.BoxGeometry(0.004, 0.018, 0.005), M.gunSteel, x + 0.025, y - 0.012, 0));
 }
 
-/** Curved box magazine profile (AR / AK style). */
-function curvedMag(g: THREE.Group, mat: THREE.Material, x: number, y: number, len = 0.18, w = 0.026, curve = 0.03): void {
+/** Curved box magazine profile (AR / AK style); `ribs` adds polymer grip ribs low on the body. */
+function curvedMag(g: THREE.Group, mat: THREE.Material, x: number, y: number, len = 0.18, w = 0.026, curve = 0.03, ribs = false): void {
   g.add(mesh(extrude([[0, 0], [0.062, 0], [0.062 + curve, -len], [curve + 0.006, -len - 0.012]], w, 0.003), mat, x, y, 0));
-  g.add(mesh(rbox(0.07, 0.012, w + 0.004, 0.003), M.polymer, x + 0.033 + curve, y - len - 0.004, 0)); // base plate
+  g.add(mesh(rbox(0.074, 0.014, w + 0.006, 0.004), M.polymer, x + 0.034 + curve, y - len - 0.005, 0)); // flared base plate
+  if (ribs) {
+    // grip ribs square to the curved body, standing proud of both sides
+    const a = Math.atan2(curve, len);
+    for (const f of [0.5, 0.6, 0.7, 0.8]) g.add(mesh(new THREE.BoxGeometry(0.05, 0.005, w + 0.004), mat, x + 0.031 + curve * f + 0.003, y - len * f, 0, 0, 0, a));
+    g.add(mesh(new THREE.BoxGeometry(0.006, len * 0.5, w + 0.002), M.polymer, x + 0.004 + curve * 0.25, y - len * 0.25, 0, 0, 0, a)); // rear spine
+  }
 }
 
 /** Red-dot / holographic sight on a riser. */
@@ -79,7 +85,7 @@ function carbine(furniture: THREE.Material, short = false): Weapon {
   g.add(mesh(tubeX(0.013, 0.05, 6), M.gunMetal, 0.475 + bl, 0.073, 0));
   for (let i = 0; i < 3; i++) g.add(mesh(new THREE.BoxGeometry(0.006, 0.003, 0.028), M.rubber, 0.46 + bl + i * 0.012, 0.087, 0));
   // magazine, grip, trigger guard
-  curvedMag(g, M.polymer, 0.075, 0.005, 0.16, 0.024, 0.025);
+  curvedMag(g, M.mag, 0.075, 0.005, 0.16, 0.024, 0.025, true);
   g.add(mesh(rbox(0.075, 0.03, 0.03, 0.004), M.gunMetal, 0.11, 0.005, 0)); // magwell
   pistolGrip(g, furniture, 0.0, 0.01);
   triggerGuard(g, 0.02, 0.02);
@@ -94,6 +100,13 @@ function carbine(furniture: THREE.Material, short = false): Weapon {
   g.add(mesh(new THREE.CylinderGeometry(0.014, 0.012, 0.07, 10), furniture, 0.33, 0.02, 0)); // vertical grip
   g.add(mesh(tubeX(0.012, 0.07, 12), M.gunMetal, 0.36, 0.073, -0.034)); // weapon light
   g.add(mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.002, 12).rotateZ(Math.PI / 2), glow(0xdfefff, 2), 0.396, 0.073, -0.034));
+  // fine detail: IR laser module on the top rail with its two apertures
+  // and a slack two-point sling on the outer side between the front and rear swivels
+  g.add(mesh(rbox(0.05, 0.022, 0.03, 0.004), furniture, 0.355, 0.12, 0));
+  for (const z of [-0.007, 0.007]) g.add(mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.004, 8).rotateZ(Math.PI / 2), M.gunSteel, 0.381, 0.12, z));
+  const sl = [new THREE.Vector3(0.43, 0.055, 0.028), new THREE.Vector3(0.27, -0.03, 0.032), new THREE.Vector3(0.02, -0.065, 0.034), new THREE.Vector3(-0.17, 0.035, 0.026)];
+  for (let i = 0; i < 3; i++) g.add(limb(sl[i], sl[i + 1], 0.005, 0.005, M.rubber));
+  for (const p of [sl[0], sl[3]]) g.add(mesh(new THREE.TorusGeometry(0.008, 0.002, 4, 10), M.gunSteel, p.x, p.y, p.z)); // swivels
   return { group: g, fore: new THREE.Vector3(0.33, 0.0, 0), muzzle: new THREE.Vector3(0.5 + bl, 0.073, 0), grip: new THREE.Vector3(0, -0.035, 0) };
 }
 
@@ -157,7 +170,9 @@ function lmg(): Weapon {
   g.add(mesh(rbox(0.12, 0.012, 0.016, 0.004), M.polymer, 0.33, 0.15, 0));
   for (const x of [0.28, 0.38]) g.add(mesh(rbox(0.012, 0.04, 0.012, 0.003), M.gunMetal, x, 0.127, 0));
   // box magazine + belt into the feed tray
-  g.add(mesh(rbox(0.12, 0.13, 0.09, 0.008), M.polymer, 0.12, -0.04, -0.045));
+  g.add(mesh(rbox(0.12, 0.13, 0.09, 0.008), M.mag, 0.12, -0.04, -0.045));
+  g.add(mesh(rbox(0.124, 0.012, 0.094, 0.004), M.polymer, 0.12, -0.1, -0.045)); // box base
+  g.add(mesh(rbox(0.03, 0.02, 0.01, 0.003), M.polymer, 0.12, -0.02, -0.093)); // latch
   for (let i = 0; i < 6; i++) g.add(mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.03, 6), M.brass, 0.08 + i * 0.012, 0.035 + Math.sin(i * 0.5) * 0.004, -0.04));
   // folded bipod
   for (const z of [-0.012, 0.012]) g.add(mesh(tubeX(0.006, 0.2), M.gunMetal, 0.46, 0.035, z));
@@ -199,7 +214,7 @@ function sniper(): Weapon {
   for (const z of [-0.021, 0.021]) for (let i = 0; i < 3; i++) g.add(mesh(new THREE.BoxGeometry(0.008, 0.016, 0.002), M.rubber, 0.825 + i * 0.015, 0.065, z));
   g.add(mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.05, 6).rotateX(Math.PI / 2), M.gunSteel, 0.02, 0.07, 0.035)); // bolt handle
   g.add(mesh(new THREE.SphereGeometry(0.01, 10, 8), M.gunSteel, 0.02, 0.07, 0.062));
-  g.add(mesh(rbox(0.06, 0.08, 0.026, 0.004), M.gunMetal, 0.12, -0.02, 0)); // magazine
+  g.add(mesh(rbox(0.06, 0.08, 0.026, 0.004), M.mag, 0.12, -0.02, 0)); // magazine
   pistolGrip(g, M.fde, 0.0, 0.01);
   triggerGuard(g, 0.02, 0.02);
   g.add(mesh(extrude([[-0.02, 0.085], [0.0, 0.085], [0.0, 0.03], [-0.25, 0.02], [-0.3, -0.03], [-0.32, -0.03], [-0.32, 0.12], [-0.12, 0.11]], 0.042, 0.006), M.fde, -0.02, 0, 0));

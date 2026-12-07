@@ -92,6 +92,7 @@ export const M = {
   rubber: new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.95 }),
   brass: new THREE.MeshStandardMaterial({ color: 0xb08a3a, roughness: 0.35, metalness: 1 }),
   shellRed: new THREE.MeshStandardMaterial({ color: 0x8a1a16, roughness: 0.5 }),
+  mag: addRim(new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.55, metalness: 0.0 }), 0x5f7fb0, 3), // polymer rifle magazines (lighter than the receiver so they read)
   riot: new THREE.MeshStandardMaterial({ color: 0xa8bcd4, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.38, depthWrite: false }),
 };
 

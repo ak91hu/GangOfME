@@ -9,6 +9,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import BAL from '../../core/balance.json';
 import { ONE } from '../../core/fixed';
 import type { LevelDef } from '../../core/level';
@@ -20,6 +21,8 @@ import { profile } from '../save';
 import * as MD from './models';
 import { ContourPass, type HazeLight } from './outline';
 import { buildCover, buildWallDressing, containerDetail } from './props';
+import { buildFloorDecals } from './decor';
+import { buildWallTops } from './walltop';
 import * as TX from './textures';
 
 const f = (v: number) => v / ONE;
@@ -206,6 +209,7 @@ export class Renderer3D {
   private ao = 0.9;
   private rimLight!: THREE.DirectionalLight;
   private hazeLights: HazeLight[] = [];
+  private glassMats?: { pane: THREE.MeshStandardMaterial; frost: THREE.MeshStandardMaterial; alu: THREE.MeshStandardMaterial; gasket: THREE.MeshStandardMaterial; shard: THREE.MeshStandardMaterial };
   W = 0;
   H = 0;
   dpr = 1;
@@ -782,6 +786,11 @@ export class Renderer3D {
       }
     }
 
+    // flat floor decals (stains, cracks, drains, lane paint): merged, never taller than a few mm
+    L.add(buildFloorDecals(g));
+    // cable trays and ventilation ducts along the partition wall tops (walls never change)
+    L.add(buildWallTops(g, WALL_H));
+
     // (no free-standing decoration on walkable tiles: anything a unit could walk through reads as a bug)
     this.gridSig = '';
   }
@@ -802,7 +811,7 @@ export class Renderer3D {
   }
 
   /** A full-height wall tile: faces toward outdoor tiles get the exterior siding. */
-  private wallTile(inner: Geo, outer: Geo, top: Geo, x: number, y: number): void {
+  private wallTile(inner: Geo, outer: Geo, top: Geo, cope: Geo, x: number, y: number): void {
     const g = this.worldRef!.grid;
     const h = WALL_H;
     const solid = (t: number) => t === T.WALL || t === T.WEAK;
@@ -819,6 +828,37 @@ export class Renderer3D {
       const nt = g.get(x + dx, y + dy);
       if (solid(nt)) continue;
       (out(nt) ? outer : inner).quad(a, b, c, d, n, [[u, 0], [u + 1, 0], [u + 1, 1], [u, 1]]);
+      this.copingEdge(cope, x, y, dx, dy, h);
+    }
+  }
+
+  /**
+   * Sheet-metal coping along one exposed edge of a wall top: a raised lip (top, a drip face
+   * standing a little proud of the wall face, and the inner face). It draws a crisp bright
+   * outline around every wall top, so walls read as raised mass from the tilted camera.
+   */
+  private copingEdge(cope: Geo, x: number, y: number, dx: number, dy: number, h: number): void {
+    const w = 0.075; // lip width on the wall top
+    const o = 0.012; // drip face offset in front of the wall face
+    const e = 0.035; // lip height above the top
+    const d = 0.05; // drip face reaches below the top
+    const uvq = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    if (dy !== 0) {
+      const z = dy < 0 ? y : y + 1; // edge line
+      const zi = z - dy * w; // inner line on the top
+      const zo = z + dy * o; // drip face line
+      const x0 = x, x1 = x + 1;
+      cope.quad([x0, h + e, zo], [x1, h + e, zo], [x1, h + e, zi], [x0, h + e, zi], [0, 1, 0], uvq);
+      cope.quad([x0, h - d, zo], [x1, h - d, zo], [x1, h + e, zo], [x0, h + e, zo], [0, 0, dy], uvq);
+      cope.quad([x0, h, zi], [x1, h, zi], [x1, h + e, zi], [x0, h + e, zi], [0, 0, -dy], uvq);
+    } else {
+      const xe = dx < 0 ? x : x + 1;
+      const xi = xe - dx * w;
+      const xo = xe + dx * o;
+      const z0 = y, z1 = y + 1;
+      cope.quad([xo, h + e, z0], [xo, h + e, z1], [xi, h + e, z1], [xi, h + e, z0], [0, 1, 0], uvq);
+      cope.quad([xo, h - d, z0], [xo, h - d, z1], [xo, h + e, z1], [xo, h + e, z0], [dx, 0, 0], uvq);
+      cope.quad([xi, h, z0], [xi, h, z1], [xi, h + e, z1], [xi, h + e, z0], [-dx, 0, 0], uvq);
     }
   }
 
@@ -888,20 +928,25 @@ export class Renderer3D {
     const wallT = new Geo();
     const weakS = new Geo();
     const weakT = new Geo();
+    const cope = new Geo();
     const solid = (t: number) => t === T.WALL || t === T.WEAK;
     for (let y = 0; y < g.h; y++) {
       for (let x = 0; x < g.w; x++) {
         const t = at(x, y);
-        if (t === T.WALL) this.wallTile(wallS, wallO, wallT, x, y);
+        if (t === T.WALL) this.wallTile(wallS, wallO, wallT, cope, x, y);
         else if (t === T.WEAK) this.boxTile(weakS, weakT, x, y, WALL_H, solid);
       }
     }
     const sideM = new THREE.MeshStandardMaterial({ ...TX.interiorWall(), color: 0xffffff, roughness: 1 });
     const outM = new THREE.MeshStandardMaterial({ ...TX.exteriorWall(), color: 0xffffff, roughness: 1, metalness: 0.35 });
     const topC = TX.concrete();
-    const topM = new THREE.MeshStandardMaterial({ ...topC, color: 0x98a0ae, roughness: 1, metalness: 0.05, emissive: 0x0c1220 });
+    // wall tops sit above the lamps' reach, so the floor around a lamp out-shines them and the
+    // walls read as holes: a lighter cap with a faint self-lit lift (through its own texture)
+    // keeps every wall top a clear step brighter than the floor
+    const topM = new THREE.MeshStandardMaterial({ ...topC, color: 0xb2bac6, roughness: 1, metalness: 0.05, emissive: 0x9aa4b4, emissiveIntensity: 0.3, emissiveMap: topC.map });
+    const copeM = new THREE.MeshStandardMaterial({ color: 0xc3c9d2, roughness: 0.38, metalness: 0.75, envMapIntensity: 1.2, emissive: 0x9aa4b4, emissiveIntensity: 0.12 });
     const weakM = new THREE.MeshStandardMaterial({ ...TX.weakWall(), roughness: 1 });
-    for (const [geo, mat] of [[wallS, sideM], [wallO, outM], [wallT, topM], [weakS, weakM], [weakT, topM]] as const) {
+    for (const [geo, mat] of [[wallS, sideM], [wallO, outM], [wallT, topM], [cope, copeM], [weakS, weakM], [weakT, topM]] as const) {
       if (!geo.idx.length) continue;
       const m = new THREE.Mesh(geo.build(), mat);
       m.castShadow = m.receiveShadow = true;
@@ -909,32 +954,81 @@ export class Renderer3D {
     }
     // pipes, fixtures and signage along the wall faces
     this.dynGroup.add(buildWallDressing(g));
-    // glass panes and shards, rubble
-    const glassM = new THREE.MeshStandardMaterial({ color: 0x9cc8f0, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.22, envMapIntensity: 2.5, depthWrite: false });
-    const frameM = MD.MATERIALS.darkSteel;
-    const shardM = new THREE.MeshStandardMaterial({ color: 0xbfe9ff, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.6 });
+    // glass partitions: anodised aluminium frame (sill channel, head rail, a mullion at every
+    // pane joint) around a tinted pane with a frosted safety band. The mullions tie the head
+    // rail to the floor line, so from the tilted camera the wall reads as a vertical surface
+    // instead of a dark stripe floating 1.4 m in front of where the glass really stands.
+    const glassMats = (this.glassMats ??= {
+      pane: new THREE.MeshStandardMaterial({ color: 0xa8cde0, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.3, envMapIntensity: 2.2, depthWrite: false }),
+      frost: new THREE.MeshStandardMaterial({ color: 0xe6edf3, roughness: 0.75, metalness: 0, transparent: true, opacity: 0.5, depthWrite: false }),
+      alu: new THREE.MeshStandardMaterial({ color: 0xaab1bb, roughness: 0.32, metalness: 0.9, envMapIntensity: 1.1 }),
+      gasket: new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.8, metalness: 0 }),
+      shard: new THREE.MeshStandardMaterial({ color: 0xbfe9ff, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.6, envMapIntensity: 2, side: THREE.DoubleSide }),
+    });
+    const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    // a box `len` long along the run (x for a horizontal run, z for a vertical one)
+    const piece = (mat: THREE.Material, len: number, h: number, depth: number, cx: number, cy: number, cz: number, alongX: boolean) => {
+      const geo = alongX ? new THREE.BoxGeometry(len, h, depth) : new THREE.BoxGeometry(depth, h, len);
+      geo.translate(cx, cy, cz);
+      const list = parts.get(mat) ?? [];
+      list.push(geo);
+      parts.set(mat, list);
+    };
+    const glassy = (t: number) => t === T.GLASS || t === T.GLASS_BROKEN;
+    const HEAD = 2.32;
     const rubbleM = new THREE.MeshStandardMaterial({ ...TX.concrete(), color: 0x8a8f99 });
     for (let y = 0; y < g.h; y++) {
       for (let x = 0; x < g.w; x++) {
         const t = at(x, y);
-        if (t === T.GLASS) {
-          const horiz = at(x - 1, y) === T.GLASS || at(x + 1, y) === T.GLASS || solid(at(x - 1, y)) || solid(at(x + 1, y));
-          const pane = new THREE.Mesh(new THREE.BoxGeometry(horiz ? 1 : 0.06, 2.3, horiz ? 0.06 : 1), glassM);
-          pane.position.set(x + 0.5, 1.15, y + 0.5);
-          this.dynGroup.add(pane);
-          const top = new THREE.Mesh(new THREE.BoxGeometry(horiz ? 1 : 0.12, 0.08, horiz ? 0.12 : 1), frameM);
-          top.position.set(x + 0.5, 2.3, y + 0.5);
-          this.dynGroup.add(top);
-          const bot = top.clone();
-          bot.position.y = 0.04;
-          this.dynGroup.add(bot);
-        } else if (t === T.GLASS_BROKEN) {
-          for (let i = 0; i < 9; i++) {
-            const s = new THREE.Mesh(new THREE.PlaneGeometry(0.12 + hash2(x + i, y) * 0.15, 0.08 + hash2(x, y + i) * 0.1), shardM);
-            s.rotation.x = -Math.PI / 2;
-            s.rotation.z = hash2(i, x) * 6;
-            s.position.set(x + hash2(x * 3 + i, y) * 1.4 - 0.2, 0.01, y + hash2(x, y * 3 + i) * 1.4 - 0.2);
-            this.dynGroup.add(s);
+        if (glassy(t)) {
+          const alongX = glassy(at(x - 1, y)) || glassy(at(x + 1, y)) || solid(at(x - 1, y)) || solid(at(x + 1, y));
+          const cx = x + 0.5;
+          const cz = y + 0.5;
+          // sill channel with a dark gasket line: stays when the pane is shot out (it is flat)
+          piece(glassMats.alu, 1, 0.1, 0.11, cx, 0.05, cz, alongX);
+          piece(glassMats.gasket, 1, 0.012, 0.04, cx, 0.104, cz, alongX);
+          const startOfRun = alongX ? !glassy(at(x - 1, y)) : !glassy(at(x, y - 1));
+          if (t === T.GLASS) {
+            piece(glassMats.pane, 1, HEAD - 0.1, 0.024, cx, 0.1 + (HEAD - 0.1) / 2, cz, alongX);
+            // frosted manifestation band at eye height, and a thin pin-stripe above it
+            piece(glassMats.frost, 0.95, 0.11, 0.03, cx, 1.06, cz, alongX);
+            piece(glassMats.frost, 0.95, 0.025, 0.03, cx, 1.22, cz, alongX);
+            piece(glassMats.alu, 1, 0.07, 0.1, cx, HEAD + 0.035, cz, alongX); // head rail
+            // mullions at the pane joints (the run's first tile also gets its leading post)
+            const posts = startOfRun ? [-0.5, 0.5] : [0.5];
+            for (const u of posts) {
+              piece(glassMats.alu, 0.05, HEAD, 0.09, cx + (alongX ? u : 0), HEAD / 2, cz + (alongX ? 0 : u), alongX);
+            }
+          } else {
+            // shot-out pane: only the frame foot and the posts' stubs remain, plus shards;
+            // jagged remnants stand no higher than a shin guard, so the gap reads as walkable
+            for (const u of startOfRun ? [-0.5, 0.5] : [0.5]) {
+              piece(glassMats.alu, 0.05, 0.16, 0.09, cx + (alongX ? u : 0), 0.08, cz + (alongX ? 0 : u), alongX);
+            }
+            for (let i = 0; i < 4; i++) {
+              const hgt = 0.05 + hash2(x * 7 + i, y * 3) * 0.1;
+              const sh = new THREE.Shape();
+              const w0 = 0.08 + hash2(x + i, y * 5) * 0.12;
+              sh.moveTo(-w0 / 2, 0);
+              sh.lineTo(w0 / 2, 0);
+              sh.lineTo((hash2(i, x + y) - 0.5) * w0, hgt);
+              const geo = new THREE.ShapeGeometry(sh);
+              if (!alongX) geo.rotateY(Math.PI / 2);
+              const u = -0.4 + i * 0.27 + hash2(x, y + i) * 0.06;
+              geo.translate(cx + (alongX ? u : 0), 0.1, cz + (alongX ? 0 : u));
+              const list = parts.get(glassMats.shard) ?? [];
+              list.push(geo);
+              parts.set(glassMats.shard, list);
+            }
+            for (let i = 0; i < 9; i++) {
+              const geo = new THREE.PlaneGeometry(0.12 + hash2(x + i, y) * 0.15, 0.08 + hash2(x, y + i) * 0.1);
+              geo.rotateX(-Math.PI / 2);
+              geo.rotateY(hash2(i, x) * 6);
+              geo.translate(x + hash2(x * 3 + i, y) * 1.4 - 0.2, 0.01, y + hash2(x, y * 3 + i) * 1.4 - 0.2);
+              const list = parts.get(glassMats.shard) ?? [];
+              list.push(geo);
+              parts.set(glassMats.shard, list);
+            }
           }
         } else if (t === T.RUBBLE) {
           for (let i = 0; i < 7; i++) {
@@ -947,6 +1041,13 @@ export class Renderer3D {
           }
         }
       }
+    }
+    for (const [mat, list] of parts) {
+      const m = new THREE.Mesh(mergeGeometries(list), mat);
+      m.castShadow = mat === glassMats.alu;
+      m.receiveShadow = !(mat as THREE.MeshStandardMaterial).transparent;
+      this.dynGroup.add(m);
+      for (const geo of list) geo.dispose();
     }
   }
 
