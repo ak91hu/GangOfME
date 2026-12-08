@@ -867,6 +867,13 @@ export class Renderer3D {
     const seen = new Uint8Array(g.w * g.h);
     const colors = [0x8a2f24, 0x24486e, 0x5a6a2a, 0x1f6a64, 0xb0601e, 0x6a6f78];
     const corr = TX.corrugated();
+    const body = (c: number) => new THREE.MeshStandardMaterial({ ...corr, color: c, roughness: 1, metalness: 0.55 });
+    // roofs sit above the lamps' reach like the wall tops: a dusty, sun-bleached panel with a
+    // bounce-light lift (through the corrugated albedo) keeps them from reading as pits
+    const roof = (c: number) => {
+      const tint = new THREE.Color(c).lerp(new THREE.Color(0xb8b4aa), 0.3);
+      return new THREE.MeshStandardMaterial({ ...corr, color: tint, roughness: 0.9, metalness: 0.3, emissive: tint, emissiveIntensity: 0.55, emissiveMap: corr.map });
+    };
     for (let y = 0; y < g.h; y++) {
       for (let x = 0; x < g.w; x++) {
         const i = y * g.w + x;
@@ -892,24 +899,23 @@ export class Renderer3D {
         const ww = x1 - x0 + 1;
         const hh = y1 - y0 + 1;
         const col = colors[Math.floor(hash2(x0, y0) * colors.length)];
-        const mat = new THREE.MeshStandardMaterial({ ...corr, color: col, roughness: 1, metalness: 0.55 });
         // long blocks are split into individual 2.4 m wide containers
         const along = ww >= hh ? 'x' : 'z';
         const n = Math.max(1, Math.round((along === 'x' ? hh : ww) / 2.4));
         for (let k = 0; k < n; k++) {
           const sw = along === 'x' ? ww : ww / n;
           const sh = along === 'x' ? hh / n : hh;
-          const m = new THREE.Mesh(new THREE.BoxGeometry(sw - 0.06, CONT_H - k * 0.0, sh - 0.06), k % 2 ? mat : new THREE.MeshStandardMaterial({ ...corr, color: colors[(colors.indexOf(col) + k) % colors.length], roughness: 1, metalness: 0.55 }));
+          const c = colors[(colors.indexOf(col) + k) % colors.length];
+          const side = body(c);
+          const top = roof(c);
+          // box faces: +x, -x, +y (the roof), -y, +z, -z
+          const m = new THREE.Mesh(new THREE.BoxGeometry(sw - 0.06, CONT_H, sh - 0.06), [side, side, top, side, side, side]);
           const cx = along === 'x' ? x0 + ww / 2 : x0 + sw * (k + 0.5);
           const cz = along === 'x' ? y0 + sh * (k + 0.5) : y0 + hh / 2;
           m.position.set(cx, CONT_H / 2, cz);
           m.castShadow = m.receiveShadow = true;
           L.add(m);
-          containerDetail(L, cx, cz, along === 'x' ? sw - 0.06 : sh - 0.06, along === 'x' ? sh - 0.06 : sw - 0.06, CONT_H, along === 'x', hash2(x0 + k, y0 * 3 + k), m.material as THREE.Material);
-          // roof rim
-          const rim = new THREE.Mesh(new THREE.BoxGeometry(sw - 0.02, 0.06, sh - 0.02), MD.MATERIALS.darkSteel);
-          rim.position.set(cx, CONT_H, cz);
-          L.add(rim);
+          containerDetail(L, cx, cz, along === 'x' ? sw - 0.06 : sh - 0.06, along === 'x' ? sh - 0.06 : sw - 0.06, CONT_H, along === 'x', hash2(x0 + k, y0 * 3 + k), side, top);
         }
       }
     }
@@ -941,9 +947,11 @@ export class Renderer3D {
     const outM = new THREE.MeshStandardMaterial({ ...TX.exteriorWall(), color: 0xffffff, roughness: 1, metalness: 0.35 });
     const topC = TX.concrete();
     // wall tops sit above the lamps' reach, so the floor around a lamp out-shines them and the
-    // walls read as holes: a lighter cap with a faint self-lit lift (through its own texture)
-    // keeps every wall top a clear step brighter than the floor
-    const topM = new THREE.MeshStandardMaterial({ ...topC, color: 0xb2bac6, roughness: 1, metalness: 0.05, emissive: 0x9aa4b4, emissiveIntensity: 0.3, emissiveMap: topC.map });
+    // walls read as holes: a lighter cap with a self-lit lift keeps every wall top a clear step
+    // brighter than the floor. The lift runs through the concrete albedo (about 0.08 linear),
+    // so it behaves like bounce light off the unseen ceiling, scaled by the cap's own texture;
+    // that is why the intensity is high
+    const topM = new THREE.MeshStandardMaterial({ ...topC, color: 0xb2bac6, roughness: 1, metalness: 0.05, emissive: 0x9aa4b4, emissiveIntensity: 2, emissiveMap: topC.map });
     const copeM = new THREE.MeshStandardMaterial({ color: 0xc3c9d2, roughness: 0.38, metalness: 0.75, envMapIntensity: 1.2, emissive: 0x9aa4b4, emissiveIntensity: 0.12 });
     const weakM = new THREE.MeshStandardMaterial({ ...TX.weakWall(), roughness: 1 });
     for (const [geo, mat] of [[wallS, sideM], [wallO, outM], [wallT, topM], [cope, copeM], [weakS, weakM], [weakT, topM]] as const) {
@@ -2501,9 +2509,9 @@ function disposeTree(o: THREE.Object3D, materials = false): void {
     const m = c as THREE.Mesh;
     if (m.userData.shared) return; // shared geometry and material (casings)
     if (m.geometry && !m.geometry.userData.shared) m.geometry.dispose();
-    if (materials && m.material && !Array.isArray(m.material)) {
-      const mat = m.material as THREE.Material & { map?: THREE.Texture };
-      if (!(mat as any).isShaderMaterial) mat.dispose();
+    if (materials && m.material) {
+      // container boxes carry one material per face group (their roof differs from the sides)
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) if (!(mat as any).isShaderMaterial) mat.dispose();
     }
   });
 }

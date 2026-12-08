@@ -84,7 +84,8 @@ function atlas(): THREE.CanvasTexture {
     });
   }
 
-  // hairline cracks with a light lip so they read as surface damage, not gaps
+  // hairline cracks: a dark core in a faint shadowed edge. A light lip read as a bright line
+  // on the dark night floor, so the edge is darkened instead
   for (const i of [D.CRACK_A, D.CRACK_B]) {
     cell(i, () => {
       const paths: [number, number][][] = [];
@@ -100,7 +101,7 @@ function atlas(): THREE.CanvasTexture {
         return pts;
       };
       paths.push(walk(10, 40 + r() * 48, (r() - 0.5) * 0.6, 16));
-      for (const [col, w, o] of [['rgba(230,230,235,0.16)', 1.2, 1], ['rgba(26,26,30,0.7)', 1.8, 0]] as const) {
+      for (const [col, w, o] of [['rgba(20,20,24,0.16)', 3.2, 0.5], ['rgba(14,14,18,0.72)', 1.5, 0]] as const) {
         c.strokeStyle = col;
         c.lineWidth = w;
         for (const p of paths) {
@@ -190,7 +191,7 @@ function atlas(): THREE.CanvasTexture {
     wear(260, 0.9, 2.5);
   });
 
-  // wet patch: soft irregular alpha, tinted and made glossy by the wet material
+  // wet patch: soft irregular alpha, darkened and made glossy by the wet material
   cell(D.WET, () => {
     for (let k = 0; k < 12; k++) {
       const x = 64 + (r() - 0.5) * 56;
@@ -356,13 +357,13 @@ export function buildFloorDecals(g: Grid): THREE.Group {
         else if (h < 0.11) dry.add(cx, cz, 1.1 + h3 * 0.4, 1.1 + h3 * 0.4, rot, h2 < 0.5 ? D.CRACK_A : D.CRACK_B, lift(), grey(1));
         else if (h < 0.17) dry.add(cx, cz, 1.2, 1.2, rot, D.SCUFF, lift(), grey(1));
         else if (h < 0.185 && open3(x, y, T.FLOOR)) dry.add(x + 0.5, y + 0.5, 0.62, 0.62, Math.floor(h3 * 4) * (Math.PI / 2), D.DRAIN, lift(), grey(0.95));
-        else if (h < 0.2) wet.add(cx, cz, 1 + h3 * 0.6, 0.8 + h2 * 0.5, rot, D.WET, lift(), [0.32, 0.36, 0.42]);
+        else if (h < 0.2) wet.add(cx, cz, 1 + h3 * 0.6, 0.8 + h2 * 0.5, rot, D.WET, lift(), [0.035, 0.038, 0.045]);
       } else {
         if (h < 0.07) dry.add(cx, cz, 0.9 + h3 * 0.8, 0.9 + h2 * 0.7, rot, h3 < 0.5 ? D.OIL_A : D.OIL_B, lift(), grey(1));
         else if (h < 0.14) dry.add(cx, cz, 1.2 + h3 * 0.5, 1.2 + h3 * 0.5, rot, h2 < 0.5 ? D.CRACK_A : D.CRACK_B, lift(), grey(1));
         else if (h < 0.2) dry.add(cx, cz, 1.8, 1.8, rot, D.TYRE, lift(), grey(1));
         else if (h < 0.215 && open3(x, y, T.OUT)) dry.add(x + 0.5, y + 0.5, 0.95, 0.95, rot, D.MANHOLE, lift(), grey(1));
-        else if (h < 0.29) wet.add(cx, cz, 1.2 + h3 * 0.9, 0.9 + h2 * 0.7, rot, D.WET, lift(), [0.3, 0.34, 0.4]);
+        else if (h < 0.29) wet.add(cx, cz, 1.2 + h3 * 0.9, 0.9 + h2 * 0.7, rot, D.WET, lift(), [0.03, 0.033, 0.04]);
         else if (h < 0.3 && open3(x, y, T.OUT)) dry.add(x + 0.5, y + 0.5, 0.7, 1.3, Math.floor(h3 * 4) * (Math.PI / 2), D.ARROW, lift(), grey(0.95));
       }
     }
@@ -377,8 +378,11 @@ export function buildFloorDecals(g: Grid): THREE.Group {
     dryM.renderOrder = -2;
     grp.add(dryM);
   }
+  // wet ground is darker than dry (the water film kills the diffuse bounce) and glossy: a
+  // near-black, non-metallic film that only shows reflected lamps and the neon environment.
+  // A light tint here would read as glowing white blobs on the floor
   const wetM = wet.mesh(
-    new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, transparent: true, depthWrite: false, roughness: 0.06, metalness: 0.2, envMapIntensity: 1.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+    new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, transparent: true, depthWrite: false, roughness: 0.08, metalness: 0, envMapIntensity: 1.2, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
   );
   if (wetM) {
     wetM.renderOrder = -1;

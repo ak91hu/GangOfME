@@ -358,7 +358,7 @@ export function buildCover(g: Grid): THREE.Group {
  * Doors, locking bars, corner castings and stencils for a container centered at
  * (cx, cz) with length `len` along local X, width `wid` and height `h`.
  */
-export function containerDetail(p: THREE.Group, cx: number, cz: number, len: number, wid: number, h: number, alongX: boolean, seed: number, body: THREE.Material): void {
+export function containerDetail(p: THREE.Group, cx: number, cz: number, len: number, wid: number, h: number, alongX: boolean, seed: number, body: THREE.Material, roof: THREE.Material = body): void {
   const c = new THREE.Group();
   c.position.set(cx, 0, cz);
   c.rotation.y = alongX ? 0 : Math.PI / 2;
@@ -367,7 +367,8 @@ export function containerDetail(p: THREE.Group, cx: number, cz: number, len: num
   // corner posts and castings
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     c.add(mesh(new THREE.BoxGeometry(0.12, h, 0.12), body, sx * (len / 2 - 0.06), h / 2, sz * (wid / 2 - 0.06)));
-    for (const y of [0.06, h - 0.06]) c.add(mesh(rbox(0.16, 0.12, 0.16, 0.01), M.darkSteel, sx * (len / 2 - 0.07), y, sz * (wid / 2 - 0.07)));
+    // the top castings stand a centimetre proud of the roof, as on a real box
+    for (const y of [0.06, h - 0.05]) c.add(mesh(rbox(0.16, 0.12, 0.16, 0.01), M.darkSteel, sx * (len / 2 - 0.07), y, sz * (wid / 2 - 0.07)));
   }
   // top and bottom rails along the long sides
   for (const sz of [-1, 1]) for (const y of [0.08, h - 0.08]) c.add(mesh(new THREE.BoxGeometry(len - 0.1, 0.14, 0.08), body, 0, y, sz * (wid / 2 - 0.02)));
@@ -395,7 +396,7 @@ export function containerDetail(p: THREE.Group, cx: number, cz: number, len: num
     c.add(small);
   }
   // roof: transverse corrugations read from the top-down camera
-  for (let x = -len / 2 + 0.3; x < len / 2 - 0.2; x += 0.28) c.add(mesh(new THREE.BoxGeometry(0.1, 0.025, wid - 0.16), body, x, h + 0.012, 0));
+  for (let x = -len / 2 + 0.3; x < len / 2 - 0.2; x += 0.28) c.add(mesh(new THREE.BoxGeometry(0.1, 0.025, wid - 0.16), roof, x, h + 0.012, 0));
 }
 
 /** Merge static meshes and drop shadow casting on tiny pieces. */

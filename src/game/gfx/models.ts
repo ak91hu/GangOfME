@@ -263,10 +263,22 @@ export function streetLamp(): THREE.Group {
   return g;
 }
 
+// white powder-coated batten housing, lifted by the hall's bounce light
+let battenMat: THREE.MeshStandardMaterial | null = null;
+
+/**
+ * A hanging fluorescent batten. Seen from the top-down camera only its top shows, so a dark
+ * housing read as a black bar floating over the floor: the housing is pale, the opal diffuser
+ * stands a little proud of it on every side (a glowing outline from above) and two thin wires
+ * show that it hangs. It casts no shadow: indoors there is no moonlight to cast one.
+ */
 export function fluorescent(len = 1.6): THREE.Group {
   const g = new THREE.Group();
-  g.add(mesh(box(len, 0.05, 0.16), M.darkSteel, 0, 0.03, 0));
-  g.add(mesh(box(len * 0.95, 0.03, 0.08), glow(0xcfe6ff, 4), 0, -0.01, 0));
+  battenMat ??= new THREE.MeshStandardMaterial({ color: 0xdfe4ea, roughness: 0.45, metalness: 0.15, emissive: 0xcfd8e4, emissiveIntensity: 0.3 });
+  g.add(mesh(box(len, 0.05, 0.12), battenMat, 0, 0.035, 0));
+  g.add(mesh(box(len + 0.04, 0.03, 0.17), glow(0xcfe6ff, 4), 0, -0.005, 0));
+  for (const s of [-1, 1]) g.add(mesh(cyl(0.006, 0.006, 1.4, 4), M.darkSteel, s * len * 0.38, 0.76, 0));
+  g.traverse((o) => (o.castShadow = false));
   return g;
 }
 
